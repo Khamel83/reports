@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Private durable report snapshots and delivery receipts."""
+import datetime
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import uuid
+from html.parser import HTMLParser
+from pathlib import Path
+
+BASE = Path(os.environ.get("REPORTS_SPOOL_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "reports")
+NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
+SLUG = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
+ID = re.compile(r"[0-9a-f]{32}\Z")
+
+
+def paths(identifier):
+    if not ID.fullmatch(identifier):
+        raise ValueError("invalid receipt ID")
+    return BASE / "pending" / identifier, BASE / "delivered" / (identifier + ".json")
+
+
+def sync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write(path, data):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def load(identifier):
+    pending, _ = paths(identifier)
+    return json.loads((pending / "request.json").read_text(encoding="utf-8"))
+
+
+class Links(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.links = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.links.add(dict(attrs).get("href"))
+
+
+def main():
+    action = sys.argv[1]
+    if action == "enqueue":
+        repo, slug, source = sys.argv[2:]
+        if not NAME.fullmatch(repo) or not SLUG.fullmatch(slug):
+            raise ValueError("invalid repo or slug")
+        # The temporary directory is renamed only after both files are durable.
+        pending = BASE / "pending"
+        pending.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(BASE, 0o700)
+        os.chmod(pending, 0o700)
+        identifier = uuid.uuid4().hex
+        temp = Path(tempfile.mkdtemp(prefix=".new-", dir=pending))
+        try:
+            data = Path(source).read_bytes()
+            with open(temp / "page.html", "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            url = f"https://{os.environ.get('REPORTS_HOST', 'reports.khamel.com')}/{repo}/{slug}/"
+            write(temp / "request.json", json.dumps(dict(id=identifier, repo=repo, slug=slug, url=url)) + "\n")
+            sync_dir(temp)
+            os.replace(temp, pending / identifier)
+            sync_dir(pending)
+        finally:
+            if temp.exists():
+                shutil.rmtree(temp)
+        print(json.dumps(dict(id=identifier, url=url)))
+    elif action == "pending":
+        pending = BASE / "pending"
+        for path in sorted(pending.glob("*/request.json")):
+            print(path.read_text(encoding="utf-8").strip())
+    elif action == "status":
+        identifier = sys.argv[2]
+        pending, receipt = paths(identifier)
+        if receipt.exists():
+            record = json.loads(receipt.read_text(encoding="utf-8"))
+            record["state"] = "delivered"
+        else:
+            record = load(identifier)
+            if not (pending / "page.html").is_file():
+                raise ValueError("pending snapshot missing")
+            record["state"] = "pending"
+        if record.get("id") != identifier:
+            raise ValueError("receipt ID mismatch")
+        print(json.dumps(record))
+    elif action == "get":
+        identifier = sys.argv[2]
+        record = load(identifier)
+        print(record["repo"])
+        print(record["slug"])
+        print(BASE / "pending" / identifier / "page.html")
+        print(record["url"])
+    elif action == "verify":
+        repo, slug, root = sys.argv[2:]
+        expected = f"/{repo}/{slug}/"
+        for relative in ("index.html", "_/by-repo/index.html"):
+            parser = Links()
+            parser.feed((Path(root) / relative).read_text(encoding="utf-8"))
+            if expected not in parser.links:
+                raise ValueError(f"{relative} does not link {expected}")
+    elif action == "complete":
+        identifier, commit = sys.argv[2:]
+        pending, receipt = paths(identifier)
+        record = load(identifier)
+        record.update(commit=commit, indexes=["/", "/_/by-repo/"],
+                      delivered_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        receipt.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, name = tempfile.mkstemp(prefix=".receipt-", dir=receipt.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(record, handle)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(name, receipt)
+            sync_dir(receipt.parent)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+        shutil.rmtree(pending)
+        sync_dir(pending.parent)
+        print(json.dumps(record))
+    else:
+        raise ValueError("unknown queue action")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, IndexError, json.JSONDecodeError) as exc:
+        print(f"report queue: {exc}", file=sys.stderr)
+        sys.exit(1)

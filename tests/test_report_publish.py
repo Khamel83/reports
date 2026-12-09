@@ -1,5 +1,6 @@
 """A page with no /_/tokens.css link is published with the design stylesheet."""
 import os
+import json
 import shutil
 import stat
 import subprocess
@@ -47,6 +48,7 @@ class PublishStylesheet(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.content], check=True, env=GIT_ENV)
         subprocess.run(["git", "-C", self.content, "remote", "add", "origin", self.bare], check=True, env=GIT_ENV)
         self.env = {**GIT_ENV, "PATH": stub + os.pathsep + os.environ["PATH"],
+                    "REPORTS_SPOOL_DIR": os.path.join(self.tmp, "spool"),
                     "REPORTS_CONTENT_DIR": self.content, "REPORTS_PROJECT": "test",
                     "CLOUDFLARE_API_TOKEN": "test", "CLOUDFLARE_ACCOUNT_ID": "test"}
 
@@ -78,6 +80,35 @@ class PublishStylesheet(unittest.TestCase):
             stylesheet = handle.read()
         with open(os.path.join(ROOT, "tokens.css"), "rb") as handle:
             self.assertEqual(stylesheet, handle.read())
+
+
+    def test_failed_deploy_keeps_snapshot_and_retry_records_both_indexes(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        enqueue = subprocess.run([REPORT, "enqueue", "demo", "delivery", self.page],
+                                 capture_output=True, text=True, env={"PATH": os.environ["PATH"],
+                                 "REPORTS_SPOOL_DIR": self.env["REPORTS_SPOOL_DIR"]})
+        self.assertEqual(enqueue.returncode, 0, enqueue.stderr)
+        request = json.loads(enqueue.stdout)
+        npx = os.path.join(self.tmp, "bin", "npx")
+        with open(npx, "w") as handle:
+            handle.write("#!/bin/sh\nexit 1\n")
+        failure = subprocess.run([REPORT, "retry", request["id"]], capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(failure.returncode, 0)
+        status = subprocess.run([REPORT, "status", request["id"]], capture_output=True, text=True, env=self.env)
+        self.assertEqual(json.loads(status.stdout)["state"], "pending")
+        with open(npx, "w") as handle:
+            handle.write("#!/bin/sh\nexit 0\n")
+        success = subprocess.run([REPORT, "retry", request["id"]], capture_output=True, text=True, env=self.env)
+        self.assertEqual(success.returncode, 0, success.stderr)
+        status = subprocess.run([REPORT, "status", request["id"]], capture_output=True, text=True, env=self.env)
+        receipt = json.loads(status.stdout)
+        self.assertEqual(receipt["state"], "delivered")
+        self.assertEqual(receipt["url"], request["url"])
+        self.assertEqual(receipt["indexes"], ["/", "/_/by-repo/"])
+        for index in ("index.html", "_/by-repo/index.html"):
+            with open(os.path.join(self.content, index)) as handle:
+                self.assertIn('href="/demo/delivery/"', handle.read())
 
     def test_a_page_that_already_links_the_stylesheet_keeps_one_link(self):
         html = EXPLAINER.replace(

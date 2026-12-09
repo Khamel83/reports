@@ -5,8 +5,8 @@ Public on purpose: this repo holds the rules, the look and the tools. It holds *
 
 ## The standard
 
-- **Scope:** everything the owner is meant to read is a report: results, plans, research, reviews, comparisons,
-  status pages. Give the owner the full `https://` link. Never give a relative path such as `docs/plan.md`: it does
+- **Scope:** publish requested reports and durable handoffs, such as results, plans, research, reviews, comparisons,
+  and status pages. Casual chat stays in chat unless the owner asks for a page. Give the owner the full `https://` link. Never give a relative path such as `docs/plan.md`: it does
   not say which repo it is in and it does not open on a phone.
 - **URL:** `https://<host>/<repo>/<slug>/` — `<repo>` is the project that produced it, `<slug>` is short and readable
   (`desk-a-vs-desk-b`); use a ticket or date when no good name exists.
@@ -31,6 +31,23 @@ bin/report publish <repo> <slug> <file.html>
 
 It copies the file into the content tree, commits it to the **private** content repo, and deploys the whole tree to
 Cloudflare Pages with [Pagecast](https://github.com/Amal-David/pagecast)'s `pages deploy` (MIT, telemetry off).
+The publisher saves a private snapshot before it needs credentials or a content checkout. It then attempts delivery.
+A nonzero exit means delivery is not confirmed. The snapshot keeps the same URL for retry. The publisher checks that
+both generated dashboard pages link to the report before deploy. A delivery receipt records the content commit and
+those checks after Pagecast returns success. This receipt does not prove a browser can reach the access-gated site.
+
+```sh
+bin/report enqueue <repo> <slug> <file.html>  # local only; prints JSON with id and url
+bin/report pending                          # one JSON object per pending item
+bin/report status <id>                      # JSON: pending or delivered
+bin/report retry <id>                       # deploy the saved snapshot
+```
+
+The private spool defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/reports`; `REPORTS_SPOOL_DIR` overrides it.
+An external scheduler can retry pending IDs. The commands do not schedule a retry by themselves. Reuse the same ID
+for retries. Enqueue a new snapshot only for a new version. A lightweight handoff is an ordinary report with a short
+answer, owner actions, and next checkpoint; it uses the same URL and delivery path as a full report.
+
 Settings come from the environment, never from this repo:
 
 | Variable | Meaning |
