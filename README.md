@@ -14,9 +14,9 @@ Public on purpose: this repo holds the rules, the look and the tools. It holds *
 - **Look:** link `/_/tokens.css` (from `tokens.css` here) and start from `template/report.html`. Read `DESIGN.md`.
   The publisher adds that link in `<head>` when the page has none, and adds `?v=<checksum>` to it in every page, because browsers keep the stylesheet for hours.
 - **Metadata:** the `<meta name="report:*">` tags in the template: `kind` (one lowercase word: `report`, `plan`,
-  `research`, `review`, `status`), `repo`, `ticket`, `created`.
+  `research`, `review`, `status`, `handoff`), `repo`, `ticket`, `created`.
 - **Dashboard:** `https://<host>/` lists every page, newest first, by day; `/_/by-repo/` lists them by repo. Each row
-  shows kind, repo, title, link and the time of its last change (a publish of identical HTML keeps the date).
+  shows kind, repo, title, summary, links and the time of its last change. Queued pages retain their original request date in Pacific time; older pages retain their existing date rule.
   `bin/report-index` writes both pages at each publish.
 - **Honesty:** mark anything you did not verify. Say what you could not find.
 - **Access:** the host must be behind an access gate. Reports hold personal facts.
@@ -32,21 +32,28 @@ bin/report publish <repo> <slug> <file.html>
 It copies the file into the content tree, commits it to the **private** content repo, and deploys the whole tree to
 Cloudflare Pages with [Pagecast](https://github.com/Amal-David/pagecast)'s `pages deploy` (MIT, telemetry off).
 The publisher saves a private snapshot before it needs credentials or a content checkout. It then attempts delivery.
-A nonzero exit means delivery is not confirmed. The snapshot keeps the same URL for retry. The publisher checks that
-both generated dashboard pages link to the report before deploy. A delivery receipt records the content commit and
-those checks after Pagecast returns success. This receipt does not prove a browser can reach the access-gated site.
+A nonzero exit means delivery is not confirmed. The snapshot keeps the same URL for retry. After deploy, the publisher
+reads the protected report and both dashboards. It compares the report with the deployed artifact, allowing only the recognized Cloudflare beacon insertion. It checks
+the exact report row in each dashboard, including its title, summary, artifact link and request date. The delivery receipt records the content commit and verified artifact digest.
+A read failure leaves the item pending. The deploy checkpoint makes later retries read only; they do not redeploy.
 
 ```sh
-bin/report enqueue <repo> <slug> <file.html>  # local only; prints JSON with id and url
+bin/report enqueue <repo> <slug> <file.html> [--id <32-hex-id>] # local only
 bin/report pending                          # one JSON object per pending item
-bin/report status <id>                      # JSON: pending or delivered
+bin/report status <id>                      # JSON: pending, delivered, or superseded
+bin/report lookup <repo> <slug>              # newest operations first
 bin/report retry <id>                       # deploy the saved snapshot
 ```
 
 The private spool defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/reports`; `REPORTS_SPOOL_DIR` overrides it.
 An external scheduler can retry pending IDs. The commands do not schedule a retry by themselves. Reuse the same ID
-for retries. Enqueue a new snapshot only for a new version. A lightweight handoff is an ordinary report with a short
-answer, owner actions, and next checkpoint; it uses the same URL and delivery path as a full report.
+for retries. Supply a caller-generated ID before enqueue so the caller can recover after a lost response. Reuse the ID
+only with the same repo, slug and content. `lookup` also finds prior operations. Enqueue a new snapshot only for a new version.
+The queue lock orders operations on one publisher host. Separate hosts do not share this lock. Current-content guards
+reject older requests when they see a newer published version, but concurrent deploys on separate hosts can still race.
+Use one publisher for strict ordering. A lightweight handoff uses `template/handoff.html`: set `<title>`, `report:kind` to `handoff`, and
+`report:summary` to the short conclusion. Add `report:artifact` with an HTTPS URL when an original artifact exists.
+Put the answer, owner actions, and next checkpoint in the page. Use the same enqueue and delivery commands as a full report.
 
 Settings come from the environment, never from this repo:
 
@@ -54,7 +61,11 @@ Settings come from the environment, never from this repo:
 |---|---|
 | `REPORTS_CONTENT_DIR` | Local clone of the private content repo |
 | `REPORTS_PROJECT` | Cloudflare Pages project name |
-| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Pages-edit token; the owner's vault supplies it |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` | Pages-edit token; not needed for checkpoint readback |
+| `REPORTS_READ_CLIENT_ID`, `REPORTS_READ_CLIENT_SECRET` | Read-only access identity; passed as headers to the configured host |
+| `REPORTS_READ_HOST` | Exact HTTPS hostname allowed for readback; defaults to `reports.khamel.com` |
+| `REPORTS_READ_HEADER_NAME`, `REPORTS_READ_HEADER_VALUE`, `REPORTS_READ_HEADER2_NAME`, `REPORTS_READ_HEADER2_VALUE` | Optional alternative read headers supplied by the private caller |
+| `REPORTS_READ_COMMAND` | Optional executable with the same host and redirect restrictions; receives one URL and returns bytes |
 
 ## Bed reports and the morning report
 

@@ -17,9 +17,10 @@ Checkpoint: Nov 25, 2026, 5:54 AM PT. Host and deploy path are in `INFRA.md`; th
 
 ## Delivery contract source checkpoint — Dec 9, 2026
 
-The delivery branch adds a private snapshot queue, replay, and receipts that check both generated index pages.
-Source tests: `python3 -m unittest discover -s tests -p test_report_publish.py`. A receipt records Pagecast success;
-it does not prove browser access. Integration and a scheduled retry remain in flight in Infra issue #34:
+The delivery branch adds a private snapshot queue, replay, and live readback receipts. A receipt requires matching
+report content and the matching row on both protected index pages. The reader permits only the known edge beacon insertion. Deployment checkpoints prevent repeated deploys on read failure.
+Source tests: `python3 -m unittest discover -s tests -p test_report_publish.py`. Cross-host deploys can race; use one
+publisher for strict ordering. Integration and a scheduled retry remain in flight in Infra issue #34:
 https://github.com/Khamel83/infra/issues/34. The new source is not deployed by this branch. Next: merge the source,
 install the publisher and retry caller on the declared host, and verify a real delivery and retry end to end.
 Worktree: `.worktrees/delivery`; preserve it until integration is complete.

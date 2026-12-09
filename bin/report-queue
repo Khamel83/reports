@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Private durable report snapshots and delivery receipts."""
 import datetime
+import fcntl
+import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from html.parser import HTMLParser
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 BASE = Path(os.environ.get("REPORTS_SPOOL_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "reports")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")
@@ -38,9 +43,54 @@ def write(path, data):
         os.fsync(handle.fileno())
 
 
+def atomic_record(path, record):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, name = tempfile.mkstemp(prefix=".record-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(record, handle)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, path)
+        sync_dir(path.parent)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
 def load(identifier):
     pending, _ = paths(identifier)
     return json.loads((pending / "request.json").read_text(encoding="utf-8"))
+
+
+def status(identifier):
+    pending, receipt = paths(identifier)
+    if receipt.exists():
+        record = json.loads(receipt.read_text(encoding="utf-8"))
+    else:
+        record = load(identifier)
+        if not (pending / "page.html").is_file():
+            raise ValueError("pending snapshot missing")
+        record["state"] = "pending"
+    if record.get("id") != identifier:
+        raise ValueError("receipt ID mismatch")
+    return record
+
+
+def records():
+    for path in (BASE / "pending").glob("*/request.json"):
+        record = json.loads(path.read_text(encoding="utf-8"))
+        if not paths(record["id"])[1].exists():
+            yield record
+    for path in (BASE / "delivered").glob("*.json"):
+        yield json.loads(path.read_text(encoding="utf-8"))
+
+
+def lock_path():
+    BASE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(BASE, 0o700)
+    return BASE / "queue.lock"
 
 
 class Links(HTMLParser):
@@ -53,86 +103,189 @@ class Links(HTMLParser):
             self.links.add(dict(attrs).get("href"))
 
 
-def main():
-    action = sys.argv[1]
-    if action == "enqueue":
-        repo, slug, source = sys.argv[2:]
-        if not NAME.fullmatch(repo) or not SLUG.fullmatch(slug):
-            raise ValueError("invalid repo or slug")
-        # The temporary directory is renamed only after both files are durable.
-        pending = BASE / "pending"
-        pending.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(BASE, 0o700)
-        os.chmod(pending, 0o700)
+def check_indexes(repo, slug, pages):
+    expected = f"/{repo}/{slug}/"
+    for label, content in pages:
+        parser = Links()
+        parser.feed(content.decode("utf-8"))
+        if expected not in parser.links:
+            raise ValueError(f"{label} does not link {expected}")
+
+
+def enqueue(args):
+    repo, slug, source = args[:3]
+    if len(args) == 3:
         identifier = uuid.uuid4().hex
+    elif len(args) == 5 and args[3] == "--id":
+        identifier = args[4]
+    else:
+        raise ValueError("usage: enqueue <repo> <slug> <file> [--id <id>]")
+    pending_path, receipt = paths(identifier)
+    if not NAME.fullmatch(repo) or not SLUG.fullmatch(slug):
+        raise ValueError("invalid repo or slug")
+    data = Path(source).read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    with open(lock_path(), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if pending_path.exists() or receipt.exists():
+            record = status(identifier)
+            if (record["repo"], record["slug"], record["source_sha256"]) != (repo, slug, digest):
+                raise ValueError("operation ID already belongs to different content")
+            print(json.dumps(record))
+            return
+        pending = pending_path.parent
+        pending.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp = Path(tempfile.mkdtemp(prefix=".new-", dir=pending))
         try:
-            data = Path(source).read_bytes()
             with open(temp / "page.html", "wb") as handle:
                 handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            url = f"https://{os.environ.get('REPORTS_HOST', 'reports.khamel.com')}/{repo}/{slug}/"
-            write(temp / "request.json", json.dumps(dict(id=identifier, repo=repo, slug=slug, url=url)) + "\n")
+            host = os.environ.get("REPORTS_HOST", "reports.khamel.com")
+            if not re.fullmatch(r"[a-zA-Z0-9.-]+(?::[0-9]+)?", host):
+                raise ValueError("invalid report host")
+            record = dict(id=identifier, repo=repo, slug=slug, url=f"https://{host}/{repo}/{slug}/",
+                          source_sha256=digest, sequence=max((r.get("sequence", 0) for r in records()), default=0) + 1,
+                          created_pt=datetime.datetime.now(ZoneInfo("America/Los_Angeles")).isoformat())
+            write(temp / "request.json", json.dumps(record) + "\n")
             sync_dir(temp)
-            os.replace(temp, pending / identifier)
+            os.replace(temp, pending_path)
             sync_dir(pending)
         finally:
             if temp.exists():
                 shutil.rmtree(temp)
-        print(json.dumps(dict(id=identifier, url=url)))
-    elif action == "pending":
-        pending = BASE / "pending"
-        for path in sorted(pending.glob("*/request.json")):
-            print(path.read_text(encoding="utf-8").strip())
-    elif action == "status":
-        identifier = sys.argv[2]
-        pending, receipt = paths(identifier)
-        if receipt.exists():
-            record = json.loads(receipt.read_text(encoding="utf-8"))
-            record["state"] = "delivered"
-        else:
-            record = load(identifier)
-            if not (pending / "page.html").is_file():
-                raise ValueError("pending snapshot missing")
-            record["state"] = "pending"
-        if record.get("id") != identifier:
-            raise ValueError("receipt ID mismatch")
         print(json.dumps(record))
+
+
+def normalize_live(live, expected):
+    if live == expected:
+        return live
+    # Cloudflare Web Analytics inserts exactly one signed beacon before </body>.
+    beacon = (rb'<script type="module" src="https://static\.cloudflareinsights\.com/'
+              rb'beacon\.min\.js/v[0-9a-f]+" integrity="sha(?:256|384|512)-[A-Za-z0-9+/=]+" '
+              rb'data-cf-beacon=\'[^\'\r\n]+\' crossorigin="anonymous"></script>\n(?=</body>)')
+    return re.sub(beacon, b"", live, count=1)
+
+
+def main():
+    action = sys.argv[1]
+    if action == "enqueue":
+        enqueue(sys.argv[2:])
+    elif action == "lock-path":
+        print(lock_path())
+    elif action == "pending":
+        for path in sorted((BASE / "pending").glob("*/request.json")):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if not paths(record["id"])[1].exists():
+                print(json.dumps(record))
+    elif action == "lookup":
+        repo, slug = sys.argv[2:]
+        for record in sorted((r for r in records() if r["repo"] == repo and r["slug"] == slug),
+                             key=lambda r: (r["sequence"], r["id"]), reverse=True):
+            print(json.dumps(status(record["id"])))
+    elif action == "status":
+        print(json.dumps(status(sys.argv[2])))
     elif action == "get":
         identifier = sys.argv[2]
+        if paths(identifier)[1].exists():
+            raise ValueError("operation already has a final receipt")
         record = load(identifier)
-        print(record["repo"])
-        print(record["slug"])
-        print(BASE / "pending" / identifier / "page.html")
-        print(record["url"])
+        for value in (record["repo"], record["slug"], BASE / "pending" / identifier / "page.html", record["created_pt"]):
+            print(value)
+    elif action == "latest":
+        identifier = sys.argv[2]
+        record = load(identifier)
+        newer = [r for r in records() if r["repo"] == record["repo"] and r["slug"] == record["slug"]
+                 and (r["sequence"], r["id"]) > (record["sequence"], identifier)]
+        if newer:
+            record.update(state="superseded", superseded_by=max(newer, key=lambda r: (r["sequence"], r["id"]))["id"])
+            pending, receipt = paths(identifier)
+            atomic_record(receipt, record)
+            shutil.rmtree(pending)
+            sync_dir(pending.parent)
+            raise ValueError("operation superseded by a newer version")
+    elif action == "guard-current":
+        identifier, path = sys.argv[2:]
+        record = load(identifier)
+        if Path(path).is_file():
+            page = Path(path).read_text(encoding="utf-8")
+            operation = re.search(r'<meta name="report:operation" content="([^"]*)"', page)
+            created = re.search(r'<meta name="report:operation-created" content="([^"]*)"', page)
+            if operation and created and operation.group(1) != identifier:
+                other = datetime.datetime.fromisoformat(created.group(1))
+                ours = datetime.datetime.fromisoformat(record["created_pt"])
+                if other > ours:
+                    raise ValueError("current content contains a newer report; retry remains pending")
+    elif action == "verify-current":
+        identifier, path = sys.argv[2:]
+        pending, _ = paths(identifier)
+        checkpoint = json.loads((pending / "checkpoint.json").read_text(encoding="utf-8"))
+        if hashlib.sha256(Path(path).read_bytes()).hexdigest() != checkpoint["artifact_sha256"]:
+            raise ValueError("current content no longer matches deployment; retry remains pending")
     elif action == "verify":
         repo, slug, root = sys.argv[2:]
-        expected = f"/{repo}/{slug}/"
-        for relative in ("index.html", "_/by-repo/index.html"):
-            parser = Links()
-            parser.feed((Path(root) / relative).read_text(encoding="utf-8"))
-            if expected not in parser.links:
-                raise ValueError(f"{relative} does not link {expected}")
-    elif action == "complete":
-        identifier, commit = sys.argv[2:]
-        pending, receipt = paths(identifier)
-        record = load(identifier)
-        record.update(commit=commit, indexes=["/", "/_/by-repo/"],
-                      delivered_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
-        receipt.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd, name = tempfile.mkstemp(prefix=".receipt-", dir=receipt.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(record, handle)
-                handle.write("\n")
+        check_indexes(repo, slug, [(rel, (Path(root) / rel).read_bytes()) for rel in ("index.html", "_/by-repo/index.html")])
+    elif action == "checkpoint":
+        identifier, artifact, commit, backup, root = sys.argv[2:]
+        pending, _ = paths(identifier)
+        data = Path(artifact).read_bytes()
+        temp = pending / ".deployed.tmp"
+        with open(temp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, pending / "deployed.html")
+        digest = hashlib.sha256(data).hexdigest()
+        for name, relative in (("day.html", "index.html"), ("repo.html", "_/by-repo/index.html")):
+            data = (Path(root) / relative).read_bytes()
+            with open(pending / name, "wb") as handle:
+                handle.write(data)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.replace(name, receipt)
-            sync_dir(receipt.parent)
-        finally:
-            if os.path.exists(name):
-                os.unlink(name)
+        sync_dir(pending)
+        atomic_record(pending / "checkpoint.json", dict(commit=commit, artifact_sha256=digest, backup=backup))
+    elif action == "checkpoint-get":
+        pending, _ = paths(sys.argv[2])
+        checkpoint = json.loads((pending / "checkpoint.json").read_text(encoding="utf-8"))
+        print(checkpoint["commit"])
+        print(checkpoint["artifact_sha256"])
+    elif action == "verify-live":
+        identifier = sys.argv[2]
+        pending, _ = paths(identifier)
+        artifact = pending / "deployed.html"
+        record = load(identifier)
+        reader = os.environ.get("REPORTS_READ_COMMAND") or str(Path(__file__).with_name("report-read"))
+        base = record["url"].removesuffix(f'/{record["repo"]}/{record["slug"]}/')
+        def read(url):
+            return subprocess.run([reader, url], check=True, stdout=subprocess.PIPE, timeout=60).stdout
+        live = read(record["url"])
+        expected = Path(artifact).read_bytes()
+        checkpoint = json.loads((pending / "checkpoint.json").read_text(encoding="utf-8"))
+        if hashlib.sha256(expected).hexdigest() != checkpoint["artifact_sha256"]:
+            raise ValueError("deployment checkpoint is corrupt")
+        if hashlib.sha256(normalize_live(live, expected)).digest() != hashlib.sha256(expected).digest():
+            raise ValueError("live report bytes do not match deployed artifact")
+        indexes = [(path, read(base + path)) for path in ("/", "/_/by-repo/")]
+        check_indexes(record["repo"], record["slug"], indexes)
+        for (path, live_index), name in zip(indexes, ("day.html", "repo.html")):
+            expected_index = (pending / name).read_bytes()
+            target = f'href="/{record["repo"]}/{record["slug"]}/"'.encode()
+            def row(page):
+                matches = [item for item in re.findall(rb"<li>.*?</li>", page, re.S) if target in item]
+                if len(matches) != 1:
+                    raise ValueError(f"index does not have exactly one matching row: {path}")
+                return matches[0]
+            if row(live_index) != row(expected_index):
+                raise ValueError(f"live index row differs from deployed index: {path}")
+        print(hashlib.sha256(expected).hexdigest())
+    elif action == "complete":
+        identifier, commit, artifact_sha256 = sys.argv[2:]
+        pending, receipt = paths(identifier)
+        record = load(identifier)
+        checkpoint = json.loads((pending / "checkpoint.json").read_text(encoding="utf-8"))
+        record.update(state="delivered", commit=commit, artifact_sha256=artifact_sha256, backup=checkpoint["backup"], indexes=["/", "/_/by-repo/"],
+                      delivered_at=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        atomic_record(receipt, record)
         shutil.rmtree(pending)
         sync_dir(pending.parent)
         print(json.dumps(record))
@@ -143,6 +296,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, IndexError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError, IndexError, json.JSONDecodeError, subprocess.SubprocessError) as exc:
         print(f"report queue: {exc}", file=sys.stderr)
         sys.exit(1)

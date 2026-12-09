@@ -18,6 +18,7 @@ import sys
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 
 PT = ZoneInfo("America/Los_Angeles")
 HOST = os.environ.get("REPORTS_HOST", "reports.khamel.com")
@@ -73,11 +74,25 @@ def collect(root):
             page = open(path, encoding="utf-8").read()
             title = re.search(r"<title>(.*?)</title>", page, re.S)
             kind = re.search(r'<meta name="report:kind" content="([^"]*)"', page)
+            summary = re.search(r'<meta name="report:summary" content="([^"]*)"', page)
+            artifact = re.search(r'<meta name="report:artifact" content="([^"]*)"', page)
+            artifact_url = html.unescape(artifact.group(1)).strip() if artifact else ""
+            parsed = urlsplit(artifact_url)
+            if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+                artifact_url = ""
+            when = datetime.fromtimestamp(times.get(rel) or os.path.getmtime(path), PT)
+            created = re.search(r'<meta name="report:delivery-created" content="([^"]*)"', page)
+            if created:
+                try:
+                    when = datetime.fromisoformat(html.unescape(created.group(1))).astimezone(PT)
+                except ValueError:
+                    pass
             rows.append(dict(
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
                 kind=(html.unescape(kind.group(1)).strip().lower() if kind else "") or "report",
-                when=datetime.fromtimestamp(times.get(rel) or os.path.getmtime(path), PT)))
+                summary=html.unescape(summary.group(1)).strip() if summary else "",
+                artifact=artifact_url, when=when))
     return sorted(rows, key=lambda row: row["when"], reverse=True)
 
 
@@ -88,10 +103,14 @@ def clock(when):
 def listing(rows):
     """One row per page: kind, repo, title over its full link, time of last change."""
     host = html.escape(HOST)
+    def artifact_link(row):
+        return ' · <a href="{}">Original artifact</a>'.format(html.escape(row["artifact"], quote=True)) if row["artifact"] else ""
     items = "".join(
         f'<li><span class="tag">{html.escape(r["kind"])}</span><span>{html.escape(r["repo"])}</span>'
         f'<span><a href="{html.escape(r["path"])}">{html.escape(r["title"])}</a>'
-        f'<small><a href="https://{host}{html.escape(r["path"])}">{host}{html.escape(r["path"])}</a></small></span>'
+        f'<small>{html.escape(r["summary"])}</small>'
+        f'<small><a href="https://{host}{html.escape(r["path"])}">{host}{html.escape(r["path"])}</a>'
+        f'{artifact_link(r)}</small></span>'
         f'<time datetime="{r["when"].isoformat()}">{clock(r["when"])}</time></li>\n'
         for r in rows)
     return f'<ul class="rows">\n{items}</ul>'
@@ -131,7 +150,7 @@ def render(view, rows):
 <div class="stat"><b>{latest}</b>latest change</div>
 </div>
 </header>
-{morning_band(rows)}{sections}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times are the last change of each page, Pacific time.</footer>
+{morning_band(rows)}{sections}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times use Pacific time. New queued pages show their original request date; older pages show their last change.</footer>
 </main></body></html>
 """
 
