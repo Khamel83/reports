@@ -167,3 +167,31 @@ progress::-moz-progress-bar{background:var(--accent-fill)}
   :root{color-scheme:light;--bg:#fff;--bg-2:#fff;--surface:#fff;--surface-2:#f4f4f4;--line:#bbb;--ink:#000;--muted:#444;--hero:#fff;--on-hero:#000;--accent:#1a2f9c;--accent-fill:#1a2f9c;--hot:#b3202d;--good:#17633a;--warn:#7a4f00;--bad:#b3202d}
   .reply,.answer{display:none} main>section{padding-block:20px;break-inside:avoid-page}
 }
+
+/* Opt-in editorial layout for reports whose answer is prose, not a dashboard. */
+main.reading{--reading-width:760px;--reading-gutter:max(20px,calc((100% - var(--reading-width))/2))}
+main.reading>.reading-header,main.reading>section{padding-inline:var(--reading-gutter)}
+main.reading>.reading-header{margin:0;padding-block:72px 36px}
+main.reading>section{padding-block:32px;background:transparent}
+main.reading>section+section{border-top:1px solid var(--line)}
+main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
+.reading h1{text-transform:none;font-family:var(--font);font-size:clamp(2.2rem,4vw,3.5rem);line-height:1.08;letter-spacing:-.03em}
+.reading h2{text-transform:none;font-family:var(--font);font-size:clamp(1.4rem,2.5vw,1.8rem);line-height:1.2;letter-spacing:0;margin:0 0 16px}
+.reading .lede{color:var(--ink);font-size:1.2rem;line-height:1.55;margin:0}
+.reading .report-meta{color:var(--muted);font-size:.85rem;margin:20px 0 0}
+.reading .decision{border-block:1px solid var(--line);padding-block:18px;margin-block:24px}
+.reading .decision strong{display:block;font-size:1.15rem;margin-bottom:6px}
+.reading .comparison{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:24px;margin-block:24px}
+.reading .comparison>*{min-width:0;border-top:2px solid var(--line);padding-top:14px}
+.reading .comparison h3{margin:0 0 8px}
+.reading .comparison p:last-child{margin-bottom:0}
+.reading .evidence-list{list-style:none;padding:0;margin:0}
+.reading .evidence-list li{max-width:none;padding-block:16px;margin:0}
+.reading .evidence-list li+li{border-top:1px solid var(--line)}
+.reading .evidence-list strong{display:block}
+.reading .evidence-list p{margin:4px 0 0}
+.reading :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media (max-width:760px){
+  main.reading>.reading-header{padding-block:48px 24px}
+  main.reading>section{padding-block:24px}
+}

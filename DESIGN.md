@@ -5,9 +5,9 @@ Dark first: the owner reads in dark mode. Deep navy page, one cobalt hero band, 
 one 1180 px column, text lines held to 70 characters. Light mode and print follow the system.
 Everything comes from `tokens.css`: add no colours, fonts, scripts, images or inline styles.
 
-A report is a designed page, not an article. Do not send a column of paragraphs and tables. For each block of
-content, pick the part that shows its shape: counts become `.stat`, parallel items become a `.grid` of `.card`,
-owner decisions become `.card.ask`, a sequence becomes `.steps` or `.timeline`, a pipeline becomes `.flow`.
+Choose the layout that fits the content. A short handoff can use plain prose and a list. For other content,
+counts can use `.stat`, parallel items can use `.grid`, and owner decisions can use `.card.ask`.
+A sequence can use `.steps` or `.timeline`; a pipeline can use `.flow`.
 
 ## Page
 
@@ -39,4 +39,25 @@ A plan is a report. Put `plan` in the `report:kind` meta tag and the kicker, the
 and each decision the owner must make in a `.card.ask`.
 
 Write order: answer first, then evidence, then what to do next. Short sentences. No filler.
+Use a descriptive `<title>` and a concise `<meta name="report:summary" content="…">` for both indexes.
+When the original artifact is elsewhere, add `<meta name="report:artifact" content="https://…">`.
+Otherwise the report itself is the artifact.
 Check the page at 1440 px and 390 px in dark mode before you publish.
+
+## Content-led reports
+
+Use `<main class="reading">` when the report is best read as a short explanation. This is opt-in;
+existing report markup and URLs keep their styles. The reading layout keeps a single 760 px measure,
+uses plain section headings, and removes alternating bands. Put the answer in the header's `.lede`.
+Use a `.report-meta` paragraph for date or source context when useful.
+
+Choose structure from the evidence. A short handoff can use ordinary paragraphs and a list of next
+steps. A decision can use `.decision` for the recommendation and `.comparison` for options with the
+same criteria. Exploratory research can use `.evidence-list` for findings and separate known facts
+from open questions. A table remains appropriate when its row and column relationships matter.
+Do not add metrics, cards, or a decision prompt when the content does not need them. The existing
+`.card.ask` still provides an answer control when a real owner decision is needed.
+
+See `template/handoff.html`, `template/decision.html`, and `template/research.html` for public,
+fictional examples. Check each report at 1440 px and 390 px, in light and dark mode; verify keyboard
+focus and table overflow when present.
