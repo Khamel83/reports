@@ -232,3 +232,20 @@ test("expired sign-in returns to the saved report draft", async () => {
   runInNewContext(script, {sessionStorage: {getItem: () => draft}, location: {replace: (url) => { destination = url; }}, encodeURIComponent});
   assert.equal(destination, "/_/reply?prepare=%2Finfra%2Fa2ui-check%2F");
 });
+
+test("editing after an uncertain send keeps the changed text on an idempotency conflict", async () => {
+  const calls = [];
+  const env = { DROP_INTAKE_TOKEN: "intake-test", DROP: { fetch: async (_url, init) => {
+    calls.push(init);
+    if (calls.length === 1) throw new Error("receipt lost");
+    return Response.json({ ok: false, reason: "idempotency_conflict" }, { status: 409 });
+  } } };
+  const operation_id = "d9a78815-4e4b-4d74-b9da-289b86589a63";
+  const sent_at = "2026-12-10T01:00:00.000Z";
+  const first = await worker.fetch(post({ ...page, text: "Original text", operation_id, sent_at }), env);
+  assert.equal(first.status, 502);
+  const changed = await worker.fetch(post({ ...page, text: "Edited text", operation_id, sent_at }), env);
+  assert.equal(changed.status, 502);
+  assert.match(await changed.text(), /Edited text/);
+  assert.equal(calls[0].headers["Idempotency-Key"], calls[1].headers["Idempotency-Key"]);
+});
