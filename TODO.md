@@ -39,3 +39,5 @@
       Nov 24, 2026, 8:32 PM PT, accepted by the owner.
 - [x] Shared agent rule for report links (in Infra, merged).
 
+
+- [ ] R-40 Release and verify the shared editorial report layouts and interactive comparison starter.

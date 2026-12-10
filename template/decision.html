@@ -1,9 +1,30 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Choose a weekday release window</title><meta name="report:kind" content="report"><meta name="report:summary" content="A weekday release gives the team time to observe the result and respond to problems."><link rel="stylesheet" href="/_/tokens.css"></head>
-<body><main class="reading">
-<header class="reading-header"><h1>Choose a release window</h1><p class="lede">A weekday release gives the team more time to observe the result and respond to problems.</p><p class="report-meta">Fictional example · Decision comparison</p></header>
-<section><h2>Recommendation</h2><div class="decision"><strong>Release on a weekday morning.</strong><p>Support is available through the day, and the team can check the result before the next business day.</p></div></section>
-<section><h2>Options</h2><div class="comparison"><article><h3>Weekday morning</h3><p><strong>Coverage:</strong> The team is available.</p><p><strong>Tradeoff:</strong> Some users may see a brief interruption.</p></article><article><h3>Weekend</h3><p><strong>Coverage:</strong> Fewer people are available.</p><p><strong>Tradeoff:</strong> Fewer users may be active.</p></article></div></section>
-<section><h2>Decision needed</h2><p>Choose the release window after the team confirms the expected interruption.</p></section>
-<footer class="meta">Illustrative content only.</footer></main></body></html>
+<title>When does batch processing pay off?</title><meta name="report:kind" content="comparison"><meta name="report:summary" content="Compare two processing methods as the batch size changes."><link rel="stylesheet" href="/_/tokens.css"></head>
+<body><main class="reading" data-layout="comparison">
+<header class="reading-header"><p class="kicker">Decision study · Illustrative data</p><h1>When does a batch pay off?</h1><p class="lede">For seven items, either method takes 14 minutes. Above seven, a single batch saves time.</p></header>
+<section><h2>Change the workload</h2>
+<p>Processing items one by one takes two minutes each. A batch takes seven minutes to set up, then one minute per item.</p>
+<div class="scenario">
+<label for="items">Items to process · <output id="count" for="items">12</output></label>
+<input type="range" id="items" min="1" max="30" value="12" step="1" disabled>
+<noscript><p>The chart shows a 12-item workload.</p></noscript>
+<figure><figcaption>Processing time in minutes · shared scale, 0–60</figcaption>
+<p>One by one · <output id="single">24 min</output><meter aria-label="One by one, minutes" id="single-bar" min="0" max="60" value="24">24</meter></p>
+<p>One batch · <output id="batch">19 min</output><meter aria-label="One batch, minutes" id="batch-bar" min="0" max="60" value="19">19</meter></p>
+</figure></div></section>
+<footer class="meta">Fictional inputs for comparing methods. Adjust the workload to explore the break-even point.</footer>
+</main><script>
+const items = document.getElementById('items');
+items.disabled = false;
+function updateComparison() {
+  const count = items.valueAsNumber;
+  document.getElementById('count').value = count;
+  for (const [method, minutes] of [['single', 2 * count], ['batch', 7 + count]]) {
+    document.getElementById(method).value = minutes + ' min';
+    document.getElementById(method + '-bar').value = minutes;
+  }
+}
+items.addEventListener('input', updateComparison);
+updateComparison();
+</script></body></html>

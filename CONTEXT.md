@@ -40,3 +40,5 @@ Deployed runtime state is not verified by this remote evidence.
   guards the path (rule 8, no extra security inside the moat).
 - Nov 24, 2026: the owner accepted design v2. A browser can hold an old stylesheet; cause and fix are in `INFRA.md`
   (Cache).
+
+Owner decision, Dec 9, 2026: vary report palettes and layouts by subject. Use charts, playable material and editable data where they help the reader. Atlas was an example.

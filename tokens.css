@@ -195,3 +195,42 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
   main.reading>.reading-header{padding-block:48px 24px}
   main.reading>section{padding-block:24px}
 }
+
+/* Report-specific art direction. Scope colors to the sheet that uses them. */
+.reading[data-layout] {
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  --paper: light-dark(#faf9f5, #191b1a);
+  --ink: light-dark(#202420, #eeeae0);
+  --muted: light-dark(#505851, #b1bbb2);
+  --line: light-dark(#ccd0c8, #424943);
+  --surface: var(--paper);
+  --surface-2: light-dark(#edece5, #272b28);
+  --accent: light-dark(#126250, #83cfb8);
+  --accent-fill: var(--accent);
+  --accent-soft: color-mix(in srgb,var(--accent) 12%,var(--paper));
+}
+.reading[data-layout] .reading-header { border-top: 6px solid var(--accent); }
+.reading[data-layout] .kicker { color: var(--accent); }
+.reading[data-layout="fieldnotes"] {
+  --paper: light-dark(#faf4e7, #26201c);
+  --accent: light-dark(#964320, #ffa57c);
+}
+.reading[data-layout="fieldnotes"] :is(h1,h2) {
+  font-family: Georgia,serif;
+  font-weight: 500;
+}
+.reading[data-layout="fieldnotes"] .evidence-list { border-inline-start: 2px solid var(--accent); padding-inline-start: 1.4rem; }
+.reading[data-layout="comparison"] {
+  --reading-width: 960px;
+  --accent: light-dark(#3c549b, #b1bfff);
+  --paper: light-dark(#f5f5fc, #191922);
+}
+.reading[data-layout="comparison"] .reading-header { border-top: 0; border-bottom: 1px solid var(--line); }
+.reading .scenario { display: grid; gap: 1rem; }
+.scenario label { font-weight: 650; }
+.scenario input { width: min(100%,24rem); accent-color: var(--accent); display:block; min-height:44px; }
+.scenario figure { margin:0; }
+.scenario figcaption { font-weight:650; margin-bottom:.6rem; }
+.scenario meter { width:100%; height:1.5rem; display:block; accent-color:var(--accent); }
