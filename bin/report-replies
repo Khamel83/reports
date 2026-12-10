@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """report-replies [<repo> [<slug>]]  — print the owner's replies to report pages, newest last.
 
-Any session reads the answers to its own pages here; Factory also gets each reply as a task (README "Reply").
+Any session reads the answers to its own pages here; bin/report-push also types each new reply into the writing pane.
 The reply Worker saves each reply in the owner's inbox (Drop) with client "reports". This reads the inbox list
 from REPORTS_DROP_API (the inbox read API on the tailnet; the value is in the `report` skill, not in this repo).
 On demand only, never in a loop: a cache keeps the cursor, so a second run reads only new inbox items
