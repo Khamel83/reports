@@ -48,6 +48,15 @@ light and dark mode. To change a world, edit `design/worlds.css` and run `script
 A script only improves the page: the markup holds the first values, so the report still reads with the
 script off. Say in the footer when data is fictional or sampled.
 
+## Write data, not HTML
+
+Prefer a data file: `bin/report-build <source.yaml|json> -o page.html`, then publish `page.html`. The source has the
+title, a one-sentence `summary`, optional `stats`, and `sections` of typed blocks (`text`, `note`, `verdict`,
+`decision`, `cards`, `steps`, `flow`, `timeline`, `bars`, `split`, `table`, `line`, `slider`, `code`). The kind picks
+the world; each `decision` becomes a `.card ask` with `data-choices` (recommended first); a `slider` gets its first
+value in the markup and a formula of its input, numbers, `+ - * / ( )`, `min` and `max`. A bad field stops the build
+and names its path. Example: `template/source.yaml`. Hand-written HTML still publishes for what the blocks cannot show.
+
 ## Page
 
 `<main>` holds `<header class="hero">`, then one `<section>` for each `h2`, then `<footer class="meta">`.
