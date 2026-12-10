@@ -1,5 +1,16 @@
 # Handoff
 
+## Issue #32 source fix — 2026-12-10, 9:07 AM PT
+
+Done in source: `bin/report-morning` accepts attributes on `.card.ask` and `.stat` opening tags. The regression now
+covers the template `data-choices` card. Commit `3768983bb055c3438e467cfabeef808679001c69` is pushed to
+`factory/32-355883e5`. `python3 -m unittest tests.test_report_morning` passed (17 tests).
+
+In flight: no PR exists. `gh pr create` and the REST create request both returned GitHub HTTP 500. Not merged or
+deployed; no runtime verification, durable receipt or downstream effect is known.
+
+Next check: retry `gh pr create --base main --head factory/32-355883e5 --title "Count morning ask cards with attributes" --body "Fix morning ask-card parsing for template attributes. Closes #32."`; if it succeeds, run `gh pr checks <number> --watch`. Do not mark R-46 done until merge evidence exists.
+
 ## Bed night 2026-12-10 (Dec 9, 11:47 PM to Dec 10, about 12:30 AM PT)
 
 Done and live: sign-in check before Send (#47; Worker version c821f1f0 deployed, every page has the new box);

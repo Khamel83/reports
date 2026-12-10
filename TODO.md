@@ -47,3 +47,4 @@
 - [x] R-43 Needs-you homepage: open decision cards at the top of `/` with age and link; `report:summary` required for new pages (owner, Dec 9, 2026, rethink step 2). Done: https://github.com/Khamel83/reports/pull/51
 - [x] R-44 Data-file builder: agents write a YAML/JSON report source with typed blocks; one builder renders it (kind picks the world); new reports only (owner, Dec 9, 2026, rethink step 3). Done: https://github.com/Khamel83/reports/pull/52
 - [ ] R-45 `bin/report-build` can make bed pages (emit `bed:status` meta) so the bed skill can use the builder (found Dec 10, 2026).
+- [ ] R-46 Morning report counts ask cards with attributes: https://github.com/Khamel83/reports/issues/32. Source fix is pushed in commit `3768983` on `factory/32-355883e5`; `python3 -m unittest tests.test_report_morning` passes (17 tests). PR creation returned GitHub HTTP 500. Next: retry PR creation and wait for CI; then merge before marking done.

@@ -56,3 +56,8 @@ Owner decisions, Dec 9, 2026, 11:47 PM PT (bed night 2026-12-10): tonight finish
 push), then rethink step 2 (needs-you homepage, summary required) and step 3 (data-file builder for new reports; old
 pages untouched). Keep the daily homepage look. Test the push in parts tonight; the owner's first reply in the morning is
 the live test. Simple push shape (11:35 PM PT): forge polls the inbox every 5 s and types the reply into the writing pane.
+
+2026-12-10 source state: `bin/report-morning` now reads `.card.ask` and `.stat` opening tags with extra attributes.
+This keeps template ask cards with `data-choices` in the morning ask list. Commit `3768983` is pushed to
+`factory/32-355883e5`; the focused test file passes. No PR was created because GitHub returned HTTP 500. This records
+source state only; merge, deployment, runtime verification, receipt and downstream effect are not established.
