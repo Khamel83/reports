@@ -1,7 +1,7 @@
 // node --test worker/
 import assert from "node:assert/strict";
 import test from "node:test";
-import worker, { buildReply, sign } from "./reply.js";
+import worker, { ACK, buildReply, refFor, sign } from "./reply.js";
 
 const HOST = "reports.example";
 
@@ -75,9 +75,9 @@ test("an inbox failure says not sent and gives the text back", async () => {
   }
 });
 
-test("empty, too long or pageless replies are refused before the inbox", async () => {
+test("too long or pageless replies are refused before the inbox", async () => {
   const { calls, env } = inbox({ ok: true, drop_id: "x" });
-  for (const fields of [{ ...page }, { ...page, text: "x".repeat(4001) }, { ...page, repo: "../x", text: "hi" }, { text: "hi" }]) {
+  for (const fields of [{ ...page, text: "x".repeat(4001) }, { ...page, repo: "../x", text: "hi" }, { text: "hi" }]) {
     const response = await worker.fetch(post(fields), env);
     assert.equal(response.status, 400);
   }
@@ -89,7 +89,9 @@ test("the sent page links only back to a report path", async () => {
   const sig = await sign("intake-test", "abc-1");
   const good = await worker.fetch(new Request(`https://${HOST}/_/reply?sent=abc-1&sig=${sig}&back=%2Finfra%2Fx%2F`), env);
   assert.equal(good.status, 200);
-  assert.match(await good.text(), /href="\/infra\/x\/"/);
+  const body = await good.text();
+  assert.match(body, /href="\/infra\/x\/"/);
+  assert.match(body, new RegExp(`reference number: ${await refFor("infra", "abc-1")}`));
   const evil = await worker.fetch(new Request(`https://${HOST}/_/reply?sent=abc-1&sig=${sig}&back=https%3A%2F%2Fevil.example%2F`), env);
   assert.match(await evil.text(), /href="\/"/);
   assert.equal((await worker.fetch(new Request(`https://${HOST}/_/reply?sent=%3Cx%3E`), env)).status, 400);
@@ -174,4 +176,27 @@ test("an answer alone is a reply", () => {
   const { value, error } = buildReply(form({ ...page, q1: "Republish?", a1: "In place" }), { host: HOST, sender: "o", now: "t", id: "x" });
   assert.equal(error, undefined);
   assert.equal(value.text, "Decisions:\n- Republish?: In place");
+});
+
+test("probe answers 204 and signin sends the owner back to the report", async () => {
+  const probe = await worker.fetch(new Request(`https://${HOST}/_/reply?probe=1`), {});
+  assert.equal(probe.status, 204);
+  const back = await worker.fetch(new Request(`https://${HOST}/_/reply?signin=1&back=%2Freports%2Frethink%2F`), {});
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get("Location"), "/reports/rethink/#reply");
+  const evil = await worker.fetch(new Request(`https://${HOST}/_/reply?signin=1&back=https%3A%2F%2Fevil.example%2F`), {});
+  assert.equal(evil.headers.get("Location"), "/#reply");
+});
+
+test("an empty Send is a one-tap 'got it'", async () => {
+  const built = buildReply(form({ ...page }), { host: HOST, sender: "owner", now: new Date(), id: "x" });
+  assert.equal(built.value.choice, ACK);
+});
+
+test("reference numbers match the forge format and are stable", async () => {
+  const a = await refFor("reports", "61da2d71-9865-4dfc-9028-447798174fec");
+  assert.match(a, /^REPORTS-[A-HJ-NP-Z2-9]{4}$/);
+  assert.equal(a, await refFor("reports", "61da2d71-9865-4dfc-9028-447798174fec"));
+  assert.equal(await refFor("reports", "61da2d71-9865-4dfc-9028-447798174fec"), "REPORTS-U7KE");  // bin/report-push gives the same
+  assert.match(await refFor("", "x"), /^REF-/);
 });

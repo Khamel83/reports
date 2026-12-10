@@ -14,6 +14,17 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,127}$/;
 const ID = /^[A-Za-z0-9-]{1,80}$/;
 export const INBOX_WAIT_MS = 10000;
 const MAX_BODY = 65536;  // all fields at their limits, percent-encoded, stay under about 40 KB
+export const ACK = "Got it, keep going";
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";  // the same as the ref tool on forge: no 0, O, 1, I
+
+// The owner's reference number for a reply, like REPORTS-7K2Q: the repo, then 4 characters from a hash of the inbox
+// id. bin/report-push computes the same one, so the sent page and the session show the same number.
+export async function refFor(repo, id) {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(id)));
+  const prefix = String(repo || "").toUpperCase().replace(/[^A-Z0-9]+/g, "") || "REF";
+  return prefix + "-" + [...hash.slice(0, 4)].map((b) => ALPHABET[b % 32]).join("");
+}
+
 const LIMITS = { text: 4000, choice: 80, ticket: 64, title: 200 };
 const MAX_ASKS = 12;  // decision cards with an answer on one page (bin/report-reply-box)
 
@@ -67,7 +78,7 @@ export function buildReply(form, { host, sender, now, id }) {
     if (value.text.length > LIMITS.text) return { error: `The reply is too long (at most ${LIMITS.text} characters).` };
     value.answers = answers;
   }
-  if (!value.choice && !value.text) return { error: "The reply is empty. Write an answer or press a choice." };
+  if (!value.choice && !value.text) value.choice = ACK;  // an empty Send means "got it": one tap, no typing
   value.sent_at = now;
   value.sender = sender;
   return { value };
@@ -116,15 +127,21 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== "/_/reply") return new Response("Not found", { status: 404 });
     if (request.method === "GET") {
+      // The reply route has its own access application, so a page sign-in is not enough. The reply box checks this
+      // route first (probe), and when the route asks for sign-in it visits signin once at top level; the gate signs
+      // in, then this sends the owner back to the report, where the box puts the saved answers back.
+      if (url.searchParams.has("probe")) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      if (url.searchParams.has("signin")) {
+        return new Response(null, { status: 303, headers: { Location: backPath(url.searchParams.get("back")) + "#reply", "Cache-Control": "no-store" } });
+      }
       const sent = url.searchParams.get("sent");
       const sig = url.searchParams.get("sig") || "";
       if (!ID.test(sent || "") || !env.DROP_INTAKE_TOKEN || !same(sig, await sign(env.DROP_INTAKE_TOKEN, sent))) {
         return page(400, "Reply not received", "If you just pressed Send, your sign-in had expired and the reply did not arrive. Open the report again and send it again.", "/");
       }
-      const who = request.headers.get("Cf-Access-Authenticated-User-Email");
-      return page(200, "Reply sent", `The inbox saved it as ${sent}. The session that wrote this page reads it with bin/report-replies. The same choice and text sent again count once.` +
-        (who ? ` Signed in as ${who}.` : ""),
-        backPath(url.searchParams.get("back")));
+      const back = backPath(url.searchParams.get("back"));
+      const ref = await refFor(back.split("/")[1], sent);
+      return page(200, "Got it", `Your reference number: ${ref}. It goes to the session that wrote this page within seconds. Sending the same answer again counts once.`, back);
     }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     // Access is the gate. These checks only make sure it is there: no Access identity or a form from another

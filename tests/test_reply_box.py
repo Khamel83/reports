@@ -34,6 +34,8 @@ class ReplyBox(unittest.TestCase):
         page = box.apply(PAGE, "demo", "a-page")
         self.assertEqual(page.count("<script>"), 1)
         self.assertIn('redirect:"manual"', page)
+        self.assertIn('fetch("/_/reply?probe=1"', page)  # the reply route has its own sign-in
+        self.assertIn('/_/reply?signin=1&back=', page)
         self.assertIn('r.type!=="opaqueredirect"', page)  # only a sign-in redirect reloads
         self.assertIn("reply-draft:", page)
         self.assertEqual(box.apply(page, "demo", "a-page").count("<script>"), 1)
@@ -51,7 +53,7 @@ class ReplyBox(unittest.TestCase):
 
     def test_choices_in_a_comment_are_ignored(self):
         page = box.apply('<head><!-- <meta name="report:choices" content="A|B"> --></head><main></main>', "infra", "x")
-        self.assertNotIn('class="choice"', page)
+        self.assertNotIn('value="A"', page)  # only the always-there "Got it" button
 
     def test_each_decision_card_gets_its_own_answer(self):
         src = PAGE.replace("<h1>x</h1>", '<div class="card ask" data-choices="Keep|Drop &amp; go"><h3>Keep <b>it</b>?</h3>'

@@ -11,11 +11,14 @@ Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a mo
 the tailnet; no paid provider. Plus one content read per new reply.
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr)
 """
+import fcntl
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -52,13 +55,40 @@ def line(value, limit):
     return " ".join("".join(c if c.isprintable() else " " for c in str(value if value is not None else "")).split())[:limit]
 
 
+ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # the same as worker/reply.js and the ref tool
+REF_MAP = pathlib.Path(os.environ.get("REF_MAP") or pathlib.Path.home() / ".local/state/refs.jsonl")
+
+
+def ref_for(repo, drop_id):
+    """The reply's reference number, like REPORTS-7K2Q: the same one the Worker shows on the sent page."""
+    digest = hashlib.sha256(str(drop_id).encode()).digest()
+    prefix = re.sub(r"[^A-Z0-9]+", "", str(repo or "").upper()) or "REF"
+    return prefix + "-" + "".join(ALPHABET[b % 32] for b in digest[:4])
+
+
+def remember(ref, r):
+    """Add the reference to the ref tool's map, so `ref show <REF>` finds the page."""
+    try:
+        REF_MAP.parent.mkdir(parents=True, exist_ok=True)
+        with open(REF_MAP.with_name(REF_MAP.name + ".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            known = REF_MAP.read_text() if REF_MAP.exists() else ""
+            if f'"ref": "{ref}"' not in known:
+                with open(REF_MAP, "a") as handle:
+                    handle.write(json.dumps({"ref": ref, "prefix": ref.split("-")[0],
+                                             "underlying": line(r.get("page_url"), 300) or f"reply/{r.get('drop_id')}"}) + "\n")
+    except OSError:
+        pass  # the number still goes in the message
+
+
 def message(r):
     repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
     choice = line(r.get("choice"), 80)
     choice = f" (button: {choice})" if choice else ""
     url = line(r.get("page_url"), 300) or f"{repo}/{slug}"
     text = line(r.get("text"), 2000) or "(no text)"
-    return f"Omar replied on {url}{choice}: {text} (all replies to this page: bin/report-replies {repo} {slug})"
+    ref = ref_for(repo, r.get("drop_id"))
+    return f"{ref}: Omar replied on {url}{choice}: {text} (all replies to this page: bin/report-replies {repo} {slug})"
 
 
 def deliver(pane, text):
@@ -106,6 +136,7 @@ def step(base, state, now):
             pane = where.get((r.get("repo"), r.get("slug")))
             ok, why = deliver(pane, message(r)) if pane else (False, "no pane recorded for this page")
             if ok:
+                remember(ref_for(r.get("repo"), r.get("drop_id")), r)
                 pushed.append((pane, r.get("drop_id")))
                 print(f"pushed {r.get('drop_id')} to {pane}", flush=True)
             elif now - item["since"] < RETRY and pane:

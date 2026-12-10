@@ -13,6 +13,7 @@ def load(state_dir, herdr):
     os.environ["XDG_STATE_HOME"] = state_dir
     os.environ["HERDR_BIN"] = herdr
     os.environ["REPORT_PUSH_RETRY"] = "60"
+    os.environ["REF_MAP"] = os.path.join(state_dir, "refs.jsonl")
     loader = importlib.machinery.SourceFileLoader("report_push", str(HERE / ".." / "bin" / "report-push"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_push", loader))
     loader.exec_module(mod)
@@ -65,7 +66,7 @@ class ReportPush(unittest.TestCase):
         self.inbox.add("reports", "rethink", "All recommendations, yes.")
         self.push.step("x", self.state, 0)
         self.assertEqual(len(self.pushed()), 1)
-        self.assertTrue(self.pushed()[0].startswith("wD:p1|Omar replied on https://r/reports/rethink/"))
+        self.assertRegex(self.pushed()[0], r"^wD:p1\|REPORTS-[A-HJ-NP-Z2-9]{4}: Omar replied on https://r/reports/rethink/")
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)  # sent once
 
@@ -87,6 +88,9 @@ class ReportPush(unittest.TestCase):
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)
         self.assertEqual(self.state["pending"], [])
+
+    def test_reference_matches_the_worker(self):
+        self.assertEqual(self.push.ref_for("reports", "61da2d71-9865-4dfc-9028-447798174fec"), "REPORTS-U7KE")  # worker/reply.js gives the same
 
     def test_gone_pane_is_retried_then_left_in_the_inbox(self):
         self.origin("a", "b", "gone")
