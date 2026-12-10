@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Example: when does a nightly batch beat live calls?</title>
+<meta name="report:kind" content="comparison"><meta name="report:repo" content="example"><meta name="report:ticket" content="batch-or-live"><meta name="report:created" content="2026-12-09">
+<meta name="report:summary" content="Fictional example: move the slider to see where a nightly batch becomes cheaper than live calls.">
+<link rel="stylesheet" href="/_/tokens.css">
+<style>
+/* This report's own touches. Unlayered, so they win over the world. Keep them few. */
+:root{--hue:300;--shift:0}
+</style>
+</head><body><main>
+<header class="hero">
+<p class="kicker">example · batch-or-live · Dec 9, 2026</p>
+<h1>A nightly batch wins above 400 calls a day</h1>
+<p class="lede">Fictional numbers. Below 400 calls a day, live calls cost less. Above it, the batch's fixed cost is paid back. Move the slider to try your own volume.</p>
+</header>
+<section>
+<h2>Try your volume</h2>
+<div class="control">
+<label for="calls">Calls a day</label>
+<input id="calls" type="range" min="50" max="1500" step="50" value="600" aria-describedby="calls-out">
+<output id="calls-out" for="calls">600 calls a day</output>
+</div>
+<p class="readout" id="saving">Batch saves $1.20 a day</p>
+<figure class="chart">
+<figcaption>Daily cost at this volume <small>Live calls: $0.006 each. Batch: $2.40 a day at any volume.</small></figcaption>
+<ul class="bars">
+<li id="live-bar" style="--v:.6"><span>Live calls</span><b>$3.60</b></li>
+<li id="batch-bar" class="mute" style="--v:.4"><span>Nightly batch</span><b>$2.40</b></li>
+</ul>
+</figure>
+<figure class="chart">
+<figcaption>Cost by volume <small>The dashed line is the batch. Where the curve crosses it, the batch starts to win.</small></figcaption>
+<svg viewBox="0 0 600 220" role="img" aria-label="Live cost rises from 30 cents at 50 calls to 9 dollars at 1,500 calls; the batch stays at 2 dollars 40; they cross at 400 calls.">
+<line class="grid" x1="40" y1="200" x2="590" y2="200"/><line class="grid" x1="40" y1="20" x2="40" y2="200"/>
+<line class="target" x1="40" y1="152" x2="590" y2="152"/>
+<polyline class="line" points="40,194 590,20"/>
+<circle class="dot" id="marker" cx="249" cy="128" r="6"/>
+<text x="44" y="146">batch $2.40</text><text x="520" y="40">live</text>
+<text x="40" y="216">50</text><text x="555" y="216">1,500</text>
+</svg>
+</figure>
+<p class="note">Fictional data for the template. A real report states its source and date in the footer.</p>
+</section>
+<footer class="meta">Template for interactive reports. The page reads correctly with the script off: the starting values are in the markup.</footer>
+</main>
+<script>
+// Own script: one input updates the numbers, the bars and the chart marker. No libraries.
+const live = 0.006, batch = 2.4, min = 50, max = 1500, slider = document.getElementById('calls');
+const money = n => '$' + n.toFixed(2);
+function update() {
+  const calls = Number(slider.value), liveCost = calls * live, top = Math.max(liveCost, batch);
+  document.getElementById('calls-out').textContent = calls.toLocaleString() + ' calls a day';
+  const diff = liveCost - batch;
+  document.getElementById('saving').textContent = diff === 0 ? 'Same cost either way'
+    : (diff > 0 ? 'Batch saves ' : 'Live calls save ') + money(Math.abs(diff)) + ' a day';
+  const lb = document.getElementById('live-bar'), bb = document.getElementById('batch-bar');
+  lb.style.setProperty('--v', liveCost / top); lb.querySelector('b').textContent = money(liveCost);
+  bb.style.setProperty('--v', batch / top); bb.querySelector('b').textContent = money(batch);
+  lb.className = diff > 0 ? 'mute' : ''; bb.className = diff > 0 ? '' : 'mute';
+  const x = 40 + (calls - min) / (max - min) * 550, y = 200 - liveCost / 9 * 180;
+  document.getElementById('marker').setAttribute('cx', x); document.getElementById('marker').setAttribute('cy', Math.max(20, y));
+}
+slider.addEventListener('input', update); update();
+</script>
+</body></html>

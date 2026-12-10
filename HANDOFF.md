@@ -79,4 +79,12 @@ The combined morning analysis change merged; the earlier proposal was closed as 
 
 GitHub readback November 25: [#15](https://github.com/Khamel83/reports/pull/15): closed; [#16](https://github.com/Khamel83/reports/pull/16): merged. Recheck before action.
 
-Shared design revision: brief, research and interactive decision templates checked at 390 and 1440 px. The next release check is the reviewed merge, then shared stylesheet publication. Preview receipt 80544ef3b5be4e44b1ac2c26e472ce91.
+Shared design revision: brief, research and interactive decision templates checked at 390 and 1440 px. The next release check is the reviewed merge, then shared stylesheet publication.
+
+## Report worlds (Dec 9, 2026, 10:53 PM PT)
+
+Each report page gets one of seven worlds from its `report:kind`, with a slug-based hue turn (DESIGN.md "Worlds").
+No published HTML changes: `tokens.css` reads the meta tags with `:has()`. The dashboard keeps the base look.
+Reports may now carry their own inline style and script; start from `template/interactive.html`.
+Release: merge the PR, then any publish copies `tokens.css` and `fonts/` to `/_/` and restamps every page.
+Recheck: open one report per kind at 390 and 1440 px in dark and light; `python3 scripts/build-worlds.py --check`.

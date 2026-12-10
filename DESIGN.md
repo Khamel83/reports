@@ -1,25 +1,61 @@
 # Design
 
-Choose the page from the reader’s question. A short handoff opens with the answer on a quiet neutral sheet. A research report can use warm paper, serif headings and annotated evidence. A decision with measurable tradeoffs can lead with a comparison the reader can change. Use the examples as starting points. Choose a palette and composition that suit the subject. Keep dates, units, links and reply controls easy to find.
-
-Use the shared stylesheet. An author can add a scoped report palette, a labeled inline chart, native audio or video controls for actual media, or a small local script for an editable scenario. Show measured values separately from assumptions. Label units, give charts a readable text equivalent, and keep a useful result when a script is unavailable. Never autoplay sound. Give each control a keyboard-accessible label.
-
-The default author template uses the brief layout. Set `data-layout="comparison"` or `data-layout="fieldnotes"` on `main.reading` for the other examples. Existing banded pages can still use the following components.
+Every report has its own look. `tokens.css` holds a shared base and seven **worlds**; the page's `report:kind`
+tag picks its world, and the last character of its slug turns the world's colour, so two reports of the same
+kind still differ. The dashboard (`/`, `/_/by-repo/`) has no `report:kind` tag and keeps the base look.
+Each report may add its own inline `<style>` and `<script>` for charts, sliders, players and editable numbers.
+No external scripts, fonts or images: the worlds' fonts are self-hosted at `/_/fonts/`.
 
 Choose the layout that fits the content. A short handoff can use plain prose and a list. For other content,
 counts can use `.stat`, parallel items can use `.grid`, and owner decisions can use `.card.ask`.
-A sequence can use `.steps` or `.timeline`; a pipeline can use `.flow`.
+A sequence can use `.steps` or `.timeline`; a pipeline can use `.flow`. When the evidence is numbers over
+time or across things, draw it (`.bars`, `.split`, an SVG `.chart`). When the owner would ask "what if", give
+a control that answers it (`.control` with a slider). Start from `template/interactive.html`.
+
+## Worlds
+
+| World | Picked by `report:kind` | Look |
+|---|---|---|
+| proof | `review` | Cool slate proof paper, teal correcting ink, a heavy rule under the title, no bands |
+| night | `bed` | Dusk violet sky, one warm lamp colour, rounded hero |
+| dawn | `morning` | Pre-dawn blue page under a sunrise band |
+| route | `plan` | Forest green; milestones are stops on a line |
+| instrument | `status` | Graphite panel; numbers are mono readouts in a signal colour |
+| library | `research` | Serif text on blue-grey paper, read like a book |
+| studio | any other kind | One saturated colour field, its hue chosen by the slug |
+
+Pick another world with `<meta name="report:world" content="library">`. Set a report's own hue with
+`<style>:root{--hue:200;--shift:0}</style>`: a report's unlayered styles win over both layers
+(`@layer base, worlds`). Use the world tokens (`--bg`, `--surface`, `--ink`, `--muted`, `--line`, `--accent`,
+`--accent-fill`, `--accent-soft`, `--hot`, `--good`, `--warn`, `--bad`, `--h` for the hue) so the page follows
+light and dark mode. To change a world, edit `design/worlds.css` and run `scripts/build-worlds.py`
+(CI fails if `tokens.css` is out of date).
+
+## Charts and controls
+
+| Part | Markup | Use for |
+|---|---|---|
+| Figure | `<figure class="chart"><figcaption>Title <small>source, unit</small></figcaption>…</figure>` | Wrap every chart |
+| Bars | `<ul class="bars"><li style="--v:.42"><span>Label</span><b>42 s</b></li>…</ul>` (`--v` 0 to 1; `.hot`, `.mute`) | Compare a few values |
+| Split | `<div class="split"><i style="--v:.6">Download</i><i style="--v:.4">Cut ads</i></div>` | Shares of one whole |
+| SVG chart | inline `<svg role="img" aria-label="…">` with classes `.grid` `.line` `.area` `.dot` `.target` `.s2` `.s3` | Lines over time, targets |
+| Control | `<div class="control"><label for=x>…</label><input id=x type=range><output for=x>…</output></div>` | A "what if" the owner can change |
+| Readout | `<p class="readout">` | The number a control changes |
+| Audio | `<audio controls src="…">` in the report folder | Before and after, a sample to hear |
+
+A script only improves the page: the markup holds the first values, so the report still reads with the
+script off. Say in the footer when data is fictional or sampled.
 
 ## Page
 
 `<main>` holds `<header class="hero">`, then one `<section>` for each `h2`, then `<footer class="meta">`.
-Sections get alternate band colours automatically. Start from `template/report.html`.
+Sections get the world's band colours automatically. Start from `template/report.html`.
 
 ## Parts
 
 | Part | Markup | Use for |
 |---|---|---|
-| Hero | `.kicker` (repo · ticket · date), `h1`, `.lede` | The answer in one sentence |
+| Hero | `h1`, `.lede`, `.kicker` (repo · ticket · date; shown after the lede as metadata) | The answer in one sentence |
 | Numbers | `<div class="stats"><div class="stat"><b>4</b>wait on you</div>…</div>` | 2 to 4 numbers, in the hero or a section |
 | Verdict | `<div class="card verdict"><strong>…</strong><p>…</p></div>` | The recommendation, first section |
 | Needs you | `<div class="card ask" data-choices="A\|B"><h3>…</h3><p>…</p></div>`, link as `<a class="btn">` | Each decision or input the owner owes. `bin/report` adds its own answer picks (from `data-choices`, at most 6) and a note field; the `h3` is the question |

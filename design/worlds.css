@@ -1,0 +1,194 @@
+/* Worlds: each report page gets its own look. The page's report:kind tag picks a world; its slug's last
+   character turns the hue (--shift), so two reports of one kind differ. A page can pick a world with
+   <meta name="report:world" content="proof|night|dawn|route|instrument|library|studio">, and its own
+   unlayered <style> wins over everything here (for example :root{--hue:200;--shift:0}).
+   Pages with no report:kind or report:world tag (the dashboard) keep the base look. See DESIGN.md "Worlds". */
+
+/* Every report page. */
+@R{
+  --h:calc(var(--hue) + var(--shift,0) * var(--spread));
+  --case:none; --track:-.02em; --hw:800; --band:var(--bg-2); --numeral:var(--display);
+  accent-color:var(--accent-fill); caret-color:var(--accent);
+  scrollbar-color:color-mix(in oklch,var(--muted) 60%,transparent) var(--bg);
+}
+@R ::selection{background:color-mix(in oklch,var(--accent-fill) 38%,transparent);color:var(--ink)}
+@R body{font-family:var(--font);font-optical-sizing:auto}
+@R :is(h1,h2){text-transform:var(--case);letter-spacing:var(--track);font-weight:var(--hw)}
+@R h1{font-size:clamp(36px,5.4vw,64px);line-height:1.02}
+@R h2{font-size:clamp(25px,2.8vw,34px);line-height:1.1}
+@R .stat b,@R .timeline b{text-transform:none;font-family:var(--numeral);font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+@R :is(td,th){font-variant-numeric:tabular-nums}
+@R main>section:nth-of-type(even){background:var(--band)}
+@R :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+/* The repo · ticket · date line is metadata: it follows the answer instead of sitting above the title. */
+@R .hero{display:flex;flex-direction:column}
+@R .hero:has(.stats){display:grid}
+@R .hero>.kicker{order:3;margin:22px 0 0;text-transform:none;letter-spacing:.01em;font-weight:500;font-size:14px;opacity:.72}
+@R .hero:has(.stats)>.kicker{grid-row:3}
+@R .hero:has(.stats)>.lede{grid-row:2;margin-bottom:0}
+@R .hero:has(.stats)>h1{grid-row:1}
+@R .hero:has(.stats)>.stats{grid-row:1/span 3}
+@R .reading-header>.kicker{text-transform:none;letter-spacing:.01em;font-weight:500}
+
+/* Proof: reviews. Cool slate proof paper, findings marked in a teal correcting ink. No colour band:
+   the title sits on the paper over a heavy rule, the way a reviewed proof is stamped. */
+@W(proof){
+  --hue:178; --spread:38;
+  --font:"Schibsted Grotesk",var(--sans-fallback); --display:"Schibsted Grotesk",var(--sans-fallback);
+  --bg:light-dark(oklch(.968 .006 230),oklch(.185 .012 240)); --bg-2:var(--bg);
+  --surface:light-dark(oklch(.995 .003 230),oklch(.225 .014 240)); --surface-2:light-dark(oklch(.94 .008 230),oklch(.2 .013 240));
+  --line:light-dark(oklch(.86 .012 235),oklch(.34 .018 240));
+  --ink:light-dark(oklch(.22 .02 245),oklch(.95 .008 230)); --muted:light-dark(oklch(.46 .02 240),oklch(.76 .015 235));
+  --accent:light-dark(oklch(.47 .11 var(--h)),oklch(.8 .12 var(--h))); --accent-fill:light-dark(oklch(.5 .12 var(--h)),oklch(.66 .13 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 14%,transparent);
+  --hero:var(--bg); --on-hero:var(--ink); --hw:800; --track:-.03em;
+}
+@W(proof) .hero{border-bottom:6px solid var(--accent-fill)}
+@W(proof) main>section+section{border-top:1px solid var(--line)}
+@W(proof) .hero .lede{color:var(--muted)}
+@W(proof) .card{border-radius:6px}
+@W(proof) .verdict{border-color:var(--accent-fill);background:var(--accent-soft)}
+@W(proof) .stat{border-top:3px solid var(--accent-fill)}
+@W(proof) th{background:transparent;border-bottom:2px solid var(--ink)}
+
+/* Night: bed reports, written while the owner sleeps. A dusk violet sky and one warm lamp colour. */
+@W(night){
+  --hue:68; --spread:26;
+  --font:"Bricolage Grotesque",var(--sans-fallback); --display:"Bricolage Grotesque",var(--sans-fallback);
+  --bg:light-dark(oklch(.965 .014 290),oklch(.165 .045 285)); --bg-2:light-dark(oklch(.935 .022 290),oklch(.195 .05 287));
+  --surface:light-dark(oklch(.99 .006 290),oklch(.225 .055 288)); --surface-2:light-dark(oklch(.95 .016 290),oklch(.2 .05 288));
+  --line:light-dark(oklch(.84 .03 290),oklch(.33 .06 290));
+  --ink:light-dark(oklch(.22 .05 288),oklch(.95 .015 290)); --muted:light-dark(oklch(.45 .05 288),oklch(.78 .04 290));
+  --accent:light-dark(oklch(.5 .12 var(--h)),oklch(.84 .13 var(--h))); --accent-fill:light-dark(oklch(.56 .13 var(--h)),oklch(.8 .14 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 15%,transparent);
+  --hero:light-dark(oklch(.3 .09 285),oklch(.26 .085 286)); --on-hero:oklch(.97 .015 290);
+  --hw:700; --track:-.025em; --radius:16px;
+}
+@W(night) .hero{border-radius:0 0 32px 32px}
+@W(night) .hero .kicker,@W(night) .hero .stat b{color:oklch(.86 .13 var(--h))}
+@W(night) .stat{border-top-color:oklch(.86 .13 var(--h) / .5)}
+@W(night) .steps>.done::before{background:var(--accent-fill);border-color:var(--accent-fill);color:oklch(.2 .05 288)}
+
+/* Dawn: the 5 AM morning report. The same voice as Night, with the sky turning: a sunrise band. */
+@W(dawn){
+  --hue:52; --spread:14;
+  --font:"Bricolage Grotesque",var(--sans-fallback); --display:"Bricolage Grotesque",var(--sans-fallback);
+  --bg:light-dark(oklch(.975 .01 230),oklch(.19 .04 255)); --bg-2:light-dark(oklch(.95 .018 225),oklch(.22 .045 255));
+  --surface:light-dark(oklch(.995 .004 230),oklch(.25 .045 255)); --surface-2:light-dark(oklch(.955 .012 230),oklch(.22 .04 255));
+  --line:light-dark(oklch(.86 .02 235),oklch(.36 .05 255));
+  --ink:light-dark(oklch(.23 .04 255),oklch(.96 .01 240)); --muted:light-dark(oklch(.46 .04 250),oklch(.79 .03 245));
+  --accent:light-dark(oklch(.5 .13 var(--h)),oklch(.82 .12 var(--h))); --accent-fill:light-dark(oklch(.6 .15 var(--h)),oklch(.76 .14 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 15%,transparent);
+  --hero:light-dark(oklch(.86 .085 var(--h)),oklch(.76 .12 var(--h))); --on-hero:oklch(.22 .06 260);
+  --hw:700; --track:-.025em; --radius:16px;
+}
+@W(dawn) .hero{border-radius:0 0 32px 32px}
+@W(dawn) .hero .stat{border-top-color:oklch(.22 .06 260 / .35)}
+
+/* Route: plans. Forest-survey green; the steps and milestones read as stops on a line. */
+@W(route){
+  --hue:152; --spread:30;
+  --font:"Archivo",var(--sans-fallback); --display:"Archivo",var(--sans-fallback);
+  --bg:light-dark(oklch(.968 .01 150),oklch(.18 .025 165)); --bg-2:light-dark(oklch(.94 .016 150),oklch(.205 .03 165));
+  --surface:light-dark(oklch(.995 .004 150),oklch(.23 .03 165)); --surface-2:light-dark(oklch(.95 .012 150),oklch(.205 .028 165));
+  --line:light-dark(oklch(.85 .025 155),oklch(.34 .04 165));
+  --ink:light-dark(oklch(.22 .035 165),oklch(.95 .012 150)); --muted:light-dark(oklch(.45 .035 160),oklch(.78 .03 155));
+  --accent:light-dark(oklch(.45 .1 var(--h)),oklch(.82 .13 var(--h))); --accent-fill:light-dark(oklch(.5 .11 var(--h)),oklch(.72 .14 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 14%,transparent);
+  --hero:light-dark(oklch(.34 .07 160),oklch(.3 .06 162)); --on-hero:oklch(.97 .01 150);
+  --hw:800; --track:-.03em;
+}
+@W(route) .hero .kicker,@W(route) .hero .stat b{color:oklch(.88 .12 var(--h))}
+@W(route) .timeline>li{border-top-width:3px;position:relative;padding-top:18px}
+@W(route) .timeline>li::before{content:"";position:absolute;top:-9px;left:0;width:12px;height:12px;border-radius:50%;background:var(--bg);border:3px solid var(--line)}
+@W(route) .timeline>.done::before{background:var(--accent-fill);border-color:var(--accent-fill)}
+@W(route) .timeline>.now::before{background:var(--hot);border-color:var(--hot)}
+
+/* Instrument: status pages. A graphite panel: numbers are readouts in a mono face, set in a signal colour. */
+@W(instrument){
+  --hue:96; --spread:70;
+  --font:"Chivo",var(--sans-fallback); --display:"Chivo",var(--sans-fallback); --numeral:"Chivo Mono",var(--mono);
+  --bg:light-dark(oklch(.965 .003 250),oklch(.17 .006 250)); --bg-2:light-dark(oklch(.94 .004 250),oklch(.2 .007 250));
+  --surface:light-dark(oklch(.995 .002 250),oklch(.225 .008 250)); --surface-2:light-dark(oklch(.95 .004 250),oklch(.195 .007 250));
+  --line:light-dark(oklch(.86 .006 250),oklch(.33 .01 250));
+  --ink:light-dark(oklch(.2 .01 250),oklch(.95 .004 250)); --muted:light-dark(oklch(.46 .01 250),oklch(.76 .008 250));
+  --accent:light-dark(oklch(.46 .11 var(--h)),oklch(.88 .16 var(--h))); --accent-fill:light-dark(oklch(.52 .13 var(--h)),oklch(.84 .17 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 13%,transparent);
+  --hero:light-dark(oklch(.995 .002 250),oklch(.12 .005 250)); --on-hero:var(--ink);
+  --hw:700; --track:-.02em; --radius:4px;
+}
+@W(instrument) .hero{border-bottom:1px solid var(--line)}
+@W(instrument) .hero .lede{color:var(--muted)}
+@W(instrument) .stat{border:1px solid var(--line);border-radius:4px;padding:12px 14px;background:var(--surface-2)}
+@W(instrument) .stat b{color:var(--accent);font-weight:600}
+@W(instrument) .tag{font-family:var(--numeral);font-weight:600;letter-spacing:.02em}
+
+/* Library: research. Read like a well-set book: a text serif on cool blue-grey paper, no bands. */
+@W(library){
+  --hue:238; --spread:32;
+  --font:"Literata",var(--serif-fallback); --display:"Literata",var(--serif-fallback);
+  --bg:light-dark(oklch(.972 .006 240),oklch(.19 .025 255)); --bg-2:var(--bg);
+  --surface:light-dark(oklch(.995 .003 240),oklch(.225 .03 255)); --surface-2:light-dark(oklch(.95 .008 240),oklch(.205 .028 255));
+  --line:light-dark(oklch(.86 .014 245),oklch(.35 .035 255));
+  --ink:light-dark(oklch(.22 .03 255),oklch(.94 .01 240)); --muted:light-dark(oklch(.45 .03 250),oklch(.77 .025 245));
+  --accent:light-dark(oklch(.45 .12 var(--h)),oklch(.8 .1 var(--h))); --accent-fill:light-dark(oklch(.5 .13 var(--h)),oklch(.68 .12 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 13%,transparent);
+  --hero:var(--bg); --on-hero:var(--ink); --hw:600; --track:-.015em;
+}
+@W(library) body{font-size:18px;line-height:1.65}
+@W(library) .hero{padding-block:80px 40px}
+@W(library) .hero .lede{color:var(--ink);font-style:italic}
+@W(library) main>section+section{border-top:1px solid var(--line)}
+@W(library) h3{font-family:var(--display);font-weight:600}
+
+/* Studio: every other kind (reports, handoffs, comparisons, decisions). One saturated colour field,
+   chosen by the slug, so each page is its own colour. */
+@W(studio){
+  --hue:262; --spread:150;
+  --font:"Hanken Grotesk",var(--sans-fallback); --display:"Hanken Grotesk",var(--sans-fallback);
+  --bg:light-dark(oklch(.97 .008 var(--h)),oklch(.18 .03 var(--h))); --bg-2:light-dark(oklch(.945 .014 var(--h)),oklch(.205 .035 var(--h)));
+  --surface:light-dark(oklch(.995 .004 var(--h)),oklch(.235 .04 var(--h))); --surface-2:light-dark(oklch(.95 .01 var(--h)),oklch(.21 .035 var(--h)));
+  --line:light-dark(oklch(.86 .025 var(--h)),oklch(.35 .05 var(--h)));
+  --ink:light-dark(oklch(.21 .03 var(--h)),oklch(.96 .01 var(--h))); --muted:light-dark(oklch(.45 .035 var(--h)),oklch(.78 .03 var(--h)));
+  --accent:light-dark(oklch(.46 .14 var(--h)),oklch(.82 .11 var(--h))); --accent-fill:light-dark(oklch(.5 .15 var(--h)),oklch(.62 .15 var(--h)));
+  --accent-soft:color-mix(in oklch,var(--accent-fill) 15%,transparent);
+  --hero:light-dark(oklch(.44 .14 var(--h)),oklch(.4 .13 var(--h))); --on-hero:oklch(.985 .006 var(--h));
+  --hw:800; --track:-.03em;
+}
+
+/* Charts and controls for any report. They need no script; a report's own script may update them. */
+@R .chart{margin:28px 0}
+@R .chart figcaption{font-weight:700;margin-bottom:10px}
+@R .chart figcaption small{display:block;font-weight:400;color:var(--muted)}
+/* Bars: <ul class="bars"><li style="--v:.42"><span>Label</span><b>42 s</b></li>…</ul>; --v is 0 to 1. */
+@R .bars{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:minmax(6em,max-content) 1fr;gap:8px 14px;align-items:center}
+@R .bars>li{display:contents}
+@R .bars>li>b{position:relative;display:block;min-width:0;padding:4px 10px;font:600 14px/1.4 var(--numeral);font-variant-numeric:tabular-nums;color:var(--ink);z-index:0}
+@R .bars>li>b::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--v,0) * 100%);border-radius:4px;background:color-mix(in oklch,var(--accent-fill) 70%,transparent);z-index:-1;transition:width .5s cubic-bezier(.16,1,.3,1)}
+@R .bars>li.hot>b::before{background:var(--hot)}
+@R .bars>li.mute>b::before{background:var(--line)}
+/* Split: one bar cut into shares. <div class="split"><i style="--v:.6">Download</i><i style="--v:.4">Cut ads</i></div> */
+@R .split{display:flex;gap:2px;border-radius:6px;overflow:hidden;min-height:44px}
+@R .split>i{flex:var(--v,1) 1 0;font-style:normal;font-size:13px;font-weight:600;padding:12px 10px;color:var(--on-hero);background:oklch(.5 .13 calc(var(--h) + var(--n,0) * 52));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@R .split>i:nth-child(2){--n:1} @R .split>i:nth-child(3){--n:2} @R .split>i:nth-child(4){--n:3} @R .split>i:nth-child(5){--n:4}
+/* SVG charts: draw in currentColor and these classes; the world supplies the colours. */
+@R .chart svg{display:block;width:100%;max-width:760px;height:auto;overflow:visible;font:13px var(--font);color:var(--ink)}
+@R .chart svg text{fill:var(--muted)}
+@R .chart .grid{stroke:var(--line);stroke-width:1}
+@R .chart .line{fill:none;stroke:var(--accent-fill);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+@R .chart .area{fill:var(--accent-soft)}
+@R .chart .dot{fill:var(--accent-fill)}
+@R .chart .target{stroke:var(--hot);stroke-width:1.5;stroke-dasharray:5 5}
+@R .chart .s2{stroke:oklch(.7 .13 calc(var(--h) + 120));fill:oklch(.7 .13 calc(var(--h) + 120))}
+@R .chart .s3{stroke:oklch(.7 .13 calc(var(--h) + 220));fill:oklch(.7 .13 calc(var(--h) + 220))}
+/* Controls: a labelled slider or picker that changes numbers on the page. */
+@R .control{display:grid;gap:6px;margin:20px 0;max-width:34rem}
+@R .control label{font-weight:700}
+@R .control output{font:600 15px var(--numeral);font-variant-numeric:tabular-nums;color:var(--accent)}
+@R input[type=range]{width:100%;min-height:44px;accent-color:var(--accent-fill)}
+@R .readout{font:700 clamp(30px,4.4vw,46px)/1.1 var(--numeral);text-wrap:balance;font-variant-numeric:tabular-nums;color:var(--accent);margin:8px 0}
+@R audio{width:100%;max-width:34rem;color-scheme:inherit}
+
+@media (max-width:760px){@R .hero:has(.stats){display:flex} @R .hero>.stats{order:2;margin-top:28px;align-self:stretch} @R .hero:has(.stats)>.lede{margin-bottom:0}}
+@media (prefers-reduced-motion:reduce){@R .bars>li>b::before{transition:none}}
+@media print{@R{--hero:#fff;--on-hero:#000;--bg:#fff;--bg-2:#fff}}

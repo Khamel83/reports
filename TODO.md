@@ -41,3 +41,4 @@
 
 
 - [ ] R-40 Release and verify the shared editorial report layouts and interactive comparison starter.
+- [ ] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px.
