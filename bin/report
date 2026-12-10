@@ -3,6 +3,16 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 queue="$here/bin/report-queue"
+# The CDN can serve the old page for a short time after a deploy. Check the live page up to 6 times, 15 s apart,
+# before the delivery stays pending for the retry timer.
+verify_live() {
+  local tries=0
+  until "$queue" verify-live "$1"; do
+    tries=$((tries + 1))
+    [ "$tries" -ge "${REPORTS_VERIFY_TRIES:-6}" ] && return 1
+    sleep "${REPORTS_VERIFY_DELAY:-15}"
+  done
+}
 case "${1:-}" in
   enqueue)
     [ $# -eq 4 ] || [ $# -eq 6 ] || { echo "usage: report enqueue <repo> <slug> <file.html> [--id <id>]" >&2; exit 2; }
@@ -73,7 +83,7 @@ exec 8>&-
 checkpoint_dir=$(dirname "$file")
 if [ -f "$checkpoint_dir/checkpoint.json" ]; then
   "$queue" verify-current "$id" "$dest/index.html"
-  if artifact_sha=$("$queue" verify-live "$id"); then
+  if artifact_sha=$(verify_live "$id"); then
     :
   elif [ -f "$checkpoint_dir/deploy-confirmed" ]; then
     exit 1
@@ -82,7 +92,7 @@ if [ -f "$checkpoint_dir/checkpoint.json" ]; then
     cd "$REPORTS_CONTENT_DIR"
     DO_NOT_TRACK=1 PAGECAST_TELEMETRY=0 npx --yes pagecast@0.7.0 pages deploy "$REPORTS_CONTENT_DIR" --project "$REPORTS_PROJECT" --json >/dev/null 9>&-
     touch "$checkpoint_dir/deploy-confirmed"
-    artifact_sha=$("$queue" verify-live "$id")
+    artifact_sha=$(verify_live "$id")
   fi
   "$queue" verify-current "$id" "$dest/index.html"
   checkpoint=$("$queue" checkpoint-get "$id")
@@ -202,7 +212,7 @@ commit_sha=$(git -C "$REPORTS_CONTENT_DIR" rev-parse HEAD)
 cd "$REPORTS_CONTENT_DIR"  # Pagecast writes .pagecast/ into the current directory
 DO_NOT_TRACK=1 PAGECAST_TELEMETRY=0 npx --yes pagecast@0.7.0 pages deploy "$REPORTS_CONTENT_DIR" --project "$REPORTS_PROJECT" --json >/dev/null 9>&-
 touch "$checkpoint_dir/deploy-confirmed"
-artifact_sha=$("$queue" verify-live "$id")
+artifact_sha=$(verify_live "$id")
 "$queue" verify-current "$id" "$dest/index.html"
 "$queue" complete "$id" "$commit_sha" "$artifact_sha"
 echo "published: /$repo/$slug/"

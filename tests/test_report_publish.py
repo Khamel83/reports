@@ -56,7 +56,7 @@ class PublishStylesheet(unittest.TestCase):
         subprocess.run(["git", "init", "-q", self.content], check=True, env=GIT_ENV)
         subprocess.run(["git", "-C", self.content, "remote", "add", "origin", self.bare], check=True, env=GIT_ENV)
         self.env = {**GIT_ENV, "PATH": stub + os.pathsep + os.environ["PATH"],
-                    "REPORTS_SPOOL_DIR": os.path.join(self.tmp, "spool"), "REPORTS_READ_COMMAND": reader,
+                    "REPORTS_SPOOL_DIR": os.path.join(self.tmp, "spool"), "REPORTS_READ_COMMAND": reader, "REPORTS_VERIFY_TRIES": "1", "REPORTS_VERIFY_DELAY": "0",
                     "REPORTS_CONTENT_DIR": self.content, "REPORTS_PROJECT": "test",
                     "CLOUDFLARE_API_TOKEN": "test", "CLOUDFLARE_ACCOUNT_ID": "test"}
 
@@ -258,6 +258,21 @@ class PublishStylesheet(unittest.TestCase):
         verified = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
         self.assertEqual(verified.returncode, 0, verified.stderr)
 
+
+    def test_publish_waits_for_the_cdn_to_serve_the_new_page(self):
+        reader = self.env["REPORTS_READ_COMMAND"]
+        calls = os.path.join(self.tmp, "reads")
+        with open(reader) as handle:
+            original = handle.read()
+        with open(reader, "w") as handle:  # the first two reads of the page return the old bytes
+            handle.write(original.replace("sys.stdout.buffer.write(open(",
+                f"n = len(open('{calls}').read()) if os.path.exists('{calls}') else 0\n"
+                f"open('{calls}', 'a').write('x')\n"
+                "if n < 2 and path.startswith('demo/'): sys.stdout.write('old'); sys.exit(0)\n"
+                "sys.stdout.buffer.write(open("))
+        self.env["REPORTS_VERIFY_TRIES"] = "3"
+        result = self.publish(EXPLAINER, "slow-cdn")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_invalid_artifact_url_does_not_block_delivery(self):
         page = EXPLAINER.replace("<title>", '<meta name="report:artifact" content="https://[bad"><title>', 1)

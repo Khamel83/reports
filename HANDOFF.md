@@ -88,3 +88,11 @@ No published HTML changes: `tokens.css` reads the meta tags with `:has()`. Each 
 Reports may now carry their own inline style and script; start from `template/interactive.html`.
 Release: merge the PR, then any publish copies `tokens.css` and `fonts/` to `/_/` and restamps every page.
 Recheck: open one report per kind at 390 and 1440 px in dark and light; `python3 scripts/build-worlds.py --check`.
+
+## Report worlds live (Dec 9, 2026, 11:16 PM PT)
+
+Released: #41 merged (84cbc44); release report delivered at https://reports.khamel.com/reports/report-worlds/
+(commit 70aae7d in the content repo). Live readback through the verifier: `/_/tokens.css` has `@layer worlds`,
+`/_/fonts/*.woff2` served, the dashboard carries the daily world script (Dec 9 = dawn), every page stamped
+`?v=2717215307`. The first live check failed while the CDN still served the old page; `bin/report` now rechecks up to
+6 times, 15 s apart. Next: #42 (push replies to the originating session) after #37.
