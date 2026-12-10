@@ -32,8 +32,10 @@ Access sign-in and never reach the inbox. The `reply-cold-auth` branch serves th
 route and keeps a per-tab draft across sign-in. Local Chrome restored text and decision inputs after a reload; the live
 Access redirect is not yet verified. Drop creates a new `drop_id` for each POST, so a lost receipt can produce duplicate
 raw entries. The source sends a stable operation key and original timestamp to the proposed Drop idempotency interface.
-A fake Drop intake test returns one ID on replay; it does not prove the live Drop effect. Release is held for Drop intake
-idempotency, Worker deploy, a content republish, and end-to-end validation. Do not ask the owner to retype the
+A fake Drop intake test returns one ID on replay; it does not prove the live Drop effect. Draft PR #38 is owned by the
+Reports issue #37 session: https://github.com/Khamel83/reports/pull/38. Holds R11-DROP, R11-AUTH, R11-EDIT and
+R11-ORIGIN are in that PR body. Keep the PR draft until the owning session records acceptance for each hold. Release
+then needs the Worker deploy, a content republish, and end-to-end validation. Do not ask the owner to retype the
 feedback already supplied in chat. Recheck: `node --test --test-name-pattern='cold sign-in|reply is saved|same reply twice|sent page' worker/reply.test.js`
 and `python3 -m unittest discover -s tests -p test_reply_box.py`.
 
