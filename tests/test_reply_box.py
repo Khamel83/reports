@@ -53,7 +53,7 @@ class ReplyBox(unittest.TestCase):
 
     def test_choices_in_a_comment_are_ignored(self):
         page = box.apply('<head><!-- <meta name="report:choices" content="A|B"> --></head><main></main>', "infra", "x")
-        self.assertNotIn('class="choice"', page)
+        self.assertNotIn('value="A"', page)  # only the always-there "Got it" button
 
     def test_each_decision_card_gets_its_own_answer(self):
         src = PAGE.replace("<h1>x</h1>", '<div class="card ask" data-choices="Keep|Drop &amp; go"><h3>Keep <b>it</b>?</h3>'

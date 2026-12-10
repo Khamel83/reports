@@ -28,6 +28,7 @@ ASK_START, ASK_END = "<!-- ask-answer -->", "<!-- /ask-answer -->"
 OLD_ASK = re.compile(re.escape(ASK_START) + r".*?" + re.escape(ASK_END), re.S)
 ASK = re.compile(r'<div class="card ask"([^>]*)>')
 MAX_ASKS = 12  # the Worker reads q1..q12
+ACK = "Got it, keep going"  # one tap, no typing; the Worker also treats an empty Send as this
 # Before Send, check the sign-in with a request that cannot lose data. Only a redirect means an expired sign-in:
 # keep the answers in this browser, visit /_/reply?signin=1 at top level (the reply route has its own access
 # application, so the page's sign-in is not enough), and the Worker sends the owner back here to press Send once more.
@@ -107,9 +108,10 @@ def box(page, repo, slug):
                       for c in choices)
     return (f'{START}\n<section class="reply" id="reply">\n<h2>Reply</h2>\n'
             f'<form method="post" action="/_/reply" id="reply-form">{hidden}\n'
-            '<label for="reply-text">Anything else. Send also sends your answers in the decision cards above. The next page says if the inbox saved it.</label>\n'
+            '<label for="reply-text">Anything else (optional). Send also sends your answers in the decision cards above.</label>\n'
             '<textarea id="reply-text" name="text" rows="4" maxlength="4000"></textarea>\n'
-            f'<div class="actions">{buttons}<button class="btn" name="choice" value="">Send</button></div>\n'
+            f'<div class="actions">{buttons}<button class="choice" name="choice" value="{ACK}">{ACK}</button>'
+            '<button class="btn" name="choice" value="">Send</button></div>\n'
             f'</form>\n{CHECK}</section>\n{END}\n')
 
 
