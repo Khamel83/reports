@@ -2,8 +2,7 @@
 //
 // POST: a reply box form from a report page. The Worker saves it as one JSON item in the owner's inbox (a Drop
 // capture, client "reports") and answers 303 to the "sent" page, so a browser refresh does not send it twice.
-// The reply id is a hash of page, choice and text; Factory keys on the same hash, so a resend is one task.
-// Factory's intake reads new inbox items and opens one task for each reply.
+// The reply id is a hash of page, choice and text, so a resend is one reply.
 // GET ?sent=<id>&sig=<hmac>&back=<path>: the "sent" page. sig is an HMAC of the inbox receipt with the Worker
 // secret, so only a real 303 after a saved reply can show "Reply sent"; a typed or crafted link cannot.
 //
@@ -54,7 +53,7 @@ export function buildReply(form, { host, sender, now, id }) {
     value[key] = field;
   }
   // Answers from the decision cards (q<n> question, a<n> pick, n<n> note; bin/report-reply-box). They are kept as
-  // "answers" and also written into the text, so every reader of the text (Factory, bin/report-replies) sees them.
+  // "answers" and also written into the text, so every reader of the text (bin/report-replies) sees them.
   const answers = [];
   for (let n = 1; n <= MAX_ASKS; n += 1) {
     const question = get(`q${n}`).slice(0, 200);
@@ -120,10 +119,10 @@ export default {
       const sent = url.searchParams.get("sent");
       const sig = url.searchParams.get("sig") || "";
       if (!ID.test(sent || "") || !env.DROP_INTAKE_TOKEN || !same(sig, await sign(env.DROP_INTAKE_TOKEN, sent))) {
-        return page(400, "No reply here", "Use the reply box at the end of a report.", "/");
+        return page(400, "Reply not received", "If you just pressed Send, your sign-in had expired and the reply did not arrive. Open the report again and send it again.", "/");
       }
       const who = request.headers.get("Cf-Access-Authenticated-User-Email");
-      return page(200, "Reply sent", `The inbox saved it as ${sent}. The session of this page reads it (bin/report-replies), and Factory gets it on its next inbox pass (about 5 minutes). The same choice and text sent again count once.` +
+      return page(200, "Reply sent", `The inbox saved it as ${sent}. The session that wrote this page reads it with bin/report-replies. The same choice and text sent again count once.` +
         (who ? ` Signed in as ${who}.` : ""),
         backPath(url.searchParams.get("back")));
     }
