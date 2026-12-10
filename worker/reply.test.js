@@ -175,3 +175,13 @@ test("an answer alone is a reply", () => {
   assert.equal(error, undefined);
   assert.equal(value.text, "Decisions:\n- Republish?: In place");
 });
+
+test("probe answers 204 and signin sends the owner back to the report", async () => {
+  const probe = await worker.fetch(new Request(`https://${HOST}/_/reply?probe=1`), {});
+  assert.equal(probe.status, 204);
+  const back = await worker.fetch(new Request(`https://${HOST}/_/reply?signin=1&back=%2Freports%2Frethink%2F`), {});
+  assert.equal(back.status, 303);
+  assert.equal(back.headers.get("Location"), "/reports/rethink/#reply");
+  const evil = await worker.fetch(new Request(`https://${HOST}/_/reply?signin=1&back=https%3A%2F%2Fevil.example%2F`), {});
+  assert.equal(evil.headers.get("Location"), "/#reply");
+});

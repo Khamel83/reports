@@ -4,8 +4,8 @@
 usage: report-reply-box <content-dir>
 
 The box is an HTML form that posts to /_/reply, where the reply Worker saves it in the inbox. A small script checks the
-sign-in before Send: when the access gate's sign-in has expired, a POST would be redirected and lost, so the script keeps
-the answers in this browser, reloads the page (which signs in again) and puts them back. Without the script, the form still posts.
+sign-in of the reply route before Send: when it is missing or expired, a POST would be redirected and lost, so the script
+keeps the answers in this browser, signs in on the reply route, comes back and puts them back. Without the script, the form still posts.
 Each page gets one box, between the markers below, before the footer (or before </main>). A second run replaces the box, so a new
 box version reaches every page. The dashboard pages (/ and everything under /_/) get no box.
 Answer buttons come from <meta name="report:choices" content="A|B">: one button for each choice, at most 6.
@@ -29,17 +29,18 @@ OLD_ASK = re.compile(re.escape(ASK_START) + r".*?" + re.escape(ASK_END), re.S)
 ASK = re.compile(r'<div class="card ask"([^>]*)>')
 MAX_ASKS = 12  # the Worker reads q1..q12
 # Before Send, check the sign-in with a request that cannot lose data. Only a redirect means an expired sign-in:
-# keep the answers in this browser, reload (the gate signs in again), then put them back for one more press.
+# keep the answers in this browser, visit /_/reply?signin=1 at top level (the reply route has its own access
+# application, so the page's sign-in is not enough), and the Worker sends the owner back here to press Send once more.
 # Any other result (network error, 404, 5xx) posts as usual, so the Worker's page reports it and Send never loops.
 CHECK = """<script>(()=>{const f=document.getElementById("reply-form");if(!f||!window.fetch)return;const k="reply-draft:"+location.pathname;
 const fields=()=>[...document.querySelectorAll('[form="reply-form"],#reply-form [name]')].filter(e=>e.name&&e.type!=="hidden"&&e.tagName!=="BUTTON");
 try{const d=JSON.parse(localStorage.getItem(k)||"null");if(d){localStorage.removeItem(k);for(const e of fields()){if(!(e.name in d))continue;if(e.type==="radio")e.checked=d[e.name]===e.value;else e.value=d[e.name]}
-const n=document.createElement("p");n.className="note";n.setAttribute("role","status");n.textContent="Your sign-in had expired, so your reply was not sent. You are signed in again and your answers are back. Press "+(d.choice||"Send")+" to send.";f.prepend(n);f.scrollIntoView()}}catch{}
+const n=document.createElement("p");n.className="note";n.setAttribute("role","status");n.textContent="The reply box needed you to sign in first, so nothing was sent. You are signed in now and your answers are back. Press "+(d.choice||"Send")+" to send.";f.prepend(n);f.scrollIntoView()}}catch{}
 let ok=false;f.addEventListener("submit",async ev=>{if(ok)return;ev.preventDefault();const b=ev.submitter;let r;
-try{r=await fetch("/_/tokens.css",{method:"HEAD",cache:"no-store",redirect:"manual",credentials:"same-origin"})}catch{}
+try{r=await fetch("/_/reply?probe=1",{cache:"no-store",redirect:"manual",credentials:"same-origin"})}catch{}
 if(!r||r.type!=="opaqueredirect"){ok=true;b?f.requestSubmit(b):f.requestSubmit();return}
 const d={};for(const e of fields()){if(e.type!=="radio")d[e.name]=e.value;else if(e.checked)d[e.name]=e.value}if(b&&b.value)d.choice=b.value;
-try{localStorage.setItem(k,JSON.stringify(d))}catch{}location.reload()})})();</script>
+try{localStorage.setItem(k,JSON.stringify(d))}catch{}location.assign("/_/reply?signin=1&back="+encodeURIComponent(location.pathname))})})();</script>
 """
 
 
