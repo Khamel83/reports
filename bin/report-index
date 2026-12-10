@@ -8,7 +8,11 @@ env  : REPORTS_HOST (default reports.khamel.com)
 Kind and title come from each page's <meta name="report:kind"> and <title>; the repo is the folder name.
 The date is the page's last change: its last commit in the content repo, or now when this publish changes it.
 A publish of identical HTML is not a change and keeps the date, by design.
+Needs you: pages from the last NEEDS_DAYS days with a decision card (`.card ask`) and no owner reply since the page
+changed go first. Morning pages (they repeat other pages' asks) and all but the newest bed page of each repo are left out. Replies come from the local reply caches (bin/report-push, bin/report-replies); no network.
+A page without <meta name="report:summary"> shows the first sentence of its lede instead.
 """
+import json
 import html
 import os
 import re
@@ -23,6 +27,10 @@ from urllib.parse import urlsplit
 PT = ZoneInfo("America/Los_Angeles")
 HOST = os.environ.get("REPORTS_HOST", "reports.khamel.com")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")  # the names bin/report accepts; anything else is not a report
+SHOWN = 6  # newest needs-you cards shown open
+NEEDS_DAYS = 14  # owner decision, Dec 9, 2026: finished pages leave the homepage after 14 days
+ASK = re.compile(r'<div class="card ask"[^>]*>\s*<h3>(.*?)</h3>', re.S)
+LEDE = re.compile(r'<p class="lede">(.*?)</p>', re.S)
 VIEWS = {"day": ("/", "index.html"), "repo": ("/_/by-repo/", os.path.join("_", "by-repo", "index.html"))}
 
 
@@ -90,13 +98,76 @@ def collect(root):
                     when = datetime.fromisoformat(html.unescape(created.group(1))).astimezone(PT)
                 except ValueError:
                     pass
-            rows.append(dict(
+            lede = LEDE.search(page)
+            lede = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lede.group(1)))).strip() if lede else ""
+            first = re.match(r"(.+?[.!?])(\s|$)", lede)
+            asks = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip() for a in ASK.findall(page)]
+            rows.append(dict(asks=[a for a in asks if a],
+                summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
                 kind=(html.unescape(kind.group(1)).strip().lower() if kind else "") or "report",
                 summary=html.unescape(summary.group(1)).strip() if summary else "",
                 artifact=artifact_url, when=when))
+    for row in rows:
+        row["summary"] = row["summary"] or row.pop("summary_fallback")
+        row.pop("summary_fallback", None)
     return sorted(rows, key=lambda row: row["when"], reverse=True)
+
+
+def replied():
+    """(repo, slug) -> newest reply time, from the local reply caches. Missing or broken caches count as none."""
+    home = os.path.expanduser("~")
+    caches = [os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state"), "report-push.json"),
+              os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "report-replies.json")]
+    out = {}
+    for cache in caches:
+        try:
+            with open(cache, encoding="utf-8") as handle:
+                items = json.load(handle).get("replies") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        for r in items:
+            try:
+                when = datetime.fromisoformat(str(r["sent_at"]).replace("Z", "+00:00"))
+            except (KeyError, ValueError, TypeError):
+                continue
+            key = (r.get("repo"), r.get("slug"))
+            out[key] = max(out.get(key, when), when)
+    return out
+
+
+def needs_you(rows, now=None):
+    """Pages with open decision cards, newest first: changed in the last NEEDS_DAYS days, no reply since."""
+    now = now or datetime.now(PT)
+    answers = replied()
+    out, newest_bed = [], {}
+    for r in rows:  # rows are newest first
+        if r["kind"] == "bed":
+            newest_bed.setdefault(r["repo"], r["path"])
+    for r in rows:
+        if r["kind"] == "morning" or (r["kind"] == "bed" and newest_bed[r["repo"]] != r["path"]):
+            continue  # a morning page repeats other pages' asks; a newer bed night replaces older ones
+        repo, slug = r["path"].strip("/").split("/")
+        last = answers.get((repo, slug))
+        if r["asks"] and (now - r["when"]).days < NEEDS_DAYS and not (last and last >= r["when"]):
+            out.append(r)
+    return out
+
+
+def needs_band(needs):
+    if not needs:
+        return ""
+    card = lambda r: (
+        f'<div class="card ask"><h3><a href="{html.escape(r["path"])}">{html.escape(r["title"])}</a></h3>'
+        f'<p>{html.escape(" · ".join(r["asks"][:3]))}{" · and " + str(len(r["asks"]) - 3) + " more" if len(r["asks"]) > 3 else ""}</p>'
+        f'<p><small>{html.escape(r["repo"])} · {clock(r["when"])}</small></p></div>\n')
+    cards = "".join(card(r) for r in needs[:SHOWN])
+    if needs[SHOWN:]:  # the rest fold away, so the report list stays near the top
+        cards += (f'</div>\n<details><summary>{len(needs) - SHOWN} more</summary>\n<div class="grid">\n'
+                  + "".join(card(r) for r in needs[SHOWN:]) + '</div>\n</details>\n<div>')
+    return (f'<section>\n<h2>Needs you</h2>\n<p>Open decisions from the last {NEEDS_DAYS} days with no reply yet. '
+            f'Answer on the page; it leaves this list when your reply arrives.</p>\n<div class="grid">\n{cards}</div>\n</section>\n')
 
 
 def clock(when):
@@ -128,7 +199,7 @@ def morning_band(rows):
             f'<p><a class="btn" href="/morning/">Open the morning report</a></p></div>\n</section>\n')
 
 
-def render(view, rows):
+def render(view, rows, needs=()):
     groups = {}
     for row in rows:  # rows are newest first, so groups and their rows are too
         key = row["when"].strftime("%A, %B %-d, %Y") if view == "day" else row["repo"]
@@ -161,12 +232,13 @@ def render(view, rows):
 <h1>Reports</h1>
 <p class="lede">Everything the agents published for you to read, newest first. View: {switch}.</p>
 <div class="stats">
+<div class="stat"><b>{len(needs)}</b>need you</div>
 <div class="stat"><b>{len(rows)}</b>pages</div>
 <div class="stat"><b>{len({r["repo"] for r in rows})}</b>repos</div>
 <div class="stat"><b>{latest}</b>latest change</div>
 </div>
 </header>
-{morning_band(rows)}{sections}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times use Pacific time. New queued pages show their original request date; older pages show their last change.</footer>
+{needs_band(needs)}{morning_band(rows)}{sections}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times use Pacific time. New queued pages show their original request date; older pages show their last change.</footer>
 </main></body></html>
 """
 
@@ -181,11 +253,12 @@ def main():
         shutil.copyfile(os.path.join(root, latest["path"].strip("/"), "index.html"), copy)
     elif os.path.exists(copy):  # no morning page left: no stale copy
         os.remove(copy)
+    needs = needs_you(rows)
     for view, (_, target) in VIEWS.items():
         path = os.path.join(root, target)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(render(view, rows))
+            handle.write(render(view, rows, needs))
     print(f"dashboard: {len(rows)} pages", file=sys.stderr)
 
 
