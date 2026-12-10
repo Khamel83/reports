@@ -43,3 +43,5 @@
 - [ ] R-40 Release and verify the shared editorial report layouts and interactive comparison starter.
 - [ ] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px. Implementation merged in https://github.com/Khamel83/reports/pull/41; open: publish, then check one report per kind at both widths.
 - [ ] R-42 Replies reach the originating session within seconds by push, without Factory: https://github.com/Khamel83/reports/issues/42 (after #37).
+- [ ] R-43 Needs-you homepage: open decision cards at the top of `/` with age and link; `report:summary` required for new pages (owner, Dec 9, 2026, rethink step 2).
+- [ ] R-44 Data-file builder: agents write a YAML/JSON report source with typed blocks; one builder renders it (kind picks the world); new reports only (owner, Dec 9, 2026, rethink step 3).
