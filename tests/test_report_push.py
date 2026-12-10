@@ -75,6 +75,19 @@ class ReportPush(unittest.TestCase):
         self.assertIn("yes [2J no", msg)
         self.assertLess(len(msg), 2300)
 
+    def test_every_field_is_one_printable_line(self):
+        msg = self.push.message({"repo": "a\nb", "slug": "c\x1bd", "page_url": "https://r/\r\x03x", "text": 5})
+        self.assertTrue(msg.isprintable())
+
+    def test_a_bad_reply_does_not_block_or_repeat_others(self):
+        self.origin("a", "b", "wA:p1")
+        self.state["pending"] = [{"reply": "not a mapping", "since": 0},
+                                 {"reply": {"repo": "a", "slug": "b", "text": "ok"}, "since": 0}]
+        self.push.step("x", self.state, 0)
+        self.push.step("x", self.state, 5)
+        self.assertEqual(len(self.pushed()), 1)
+        self.assertEqual(self.state["pending"], [])
+
     def test_gone_pane_is_retried_then_left_in_the_inbox(self):
         self.origin("a", "b", "gone")
         self.inbox.add("a", "b", "hi")

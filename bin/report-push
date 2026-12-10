@@ -47,13 +47,18 @@ def origins():
     return out
 
 
+def line(value, limit):
+    """One printable line: a newline could submit the prompt early, and a control key (ESC, Ctrl-C) could act in the pane."""
+    return " ".join("".join(c if c.isprintable() else " " for c in str(value if value is not None else "")).split())[:limit]
+
+
 def message(r):
-    choice = "".join(c for c in str(r.get("choice") or "") if c.isprintable())[:80]
+    repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
+    choice = line(r.get("choice"), 80)
     choice = f" (button: {choice})" if choice else ""
-    # One printable line: a newline could submit the prompt early, and a control key (ESC, Ctrl-C) could act in the pane.
-    text = " ".join("".join(c if c.isprintable() else " " for c in (r.get("text") or "(no text)")).split())[:2000]
-    return (f"Omar replied on {r.get('page_url', r.get('repo', '?') + '/' + r.get('slug', '?'))}{choice}: {text} "
-            f"(all replies to this page: bin/report-replies {r.get('repo')} {r.get('slug')})")
+    url = line(r.get("page_url"), 300) or f"{repo}/{slug}"
+    text = line(r.get("text"), 2000) or "(no text)"
+    return f"Omar replied on {url}{choice}: {text} (all replies to this page: bin/report-replies {repo} {slug})"
 
 
 def deliver(pane, text):
@@ -96,16 +101,19 @@ def step(base, state, now):
     state["replies"] = state["replies"][-200:]  # only the duplicate check needs these
     pushed, keep, where = [], [], origins()
     for item in state["pending"]:
-        r = item["reply"]
-        pane = where.get((r.get("repo"), r.get("slug")))
-        ok, why = deliver(pane, message(r)) if pane else (False, "no pane recorded for this page")
-        if ok:
-            pushed.append((pane, r.get("drop_id")))
-            print(f"pushed {r.get('drop_id')} to {pane}", flush=True)
-        elif now - item["since"] < RETRY and pane:
-            keep.append(item)
-        else:
-            print(f"left in inbox {r.get('drop_id')}: {why}", flush=True)
+        try:  # one bad reply is logged and dropped; it never blocks or repeats the others
+            r = item["reply"]
+            pane = where.get((r.get("repo"), r.get("slug")))
+            ok, why = deliver(pane, message(r)) if pane else (False, "no pane recorded for this page")
+            if ok:
+                pushed.append((pane, r.get("drop_id")))
+                print(f"pushed {r.get('drop_id')} to {pane}", flush=True)
+            elif now - item["since"] < RETRY and pane:
+                keep.append(item)
+            else:
+                print(f"left in inbox {r.get('drop_id')}: {why}", flush=True)
+        except Exception as err:  # noqa: BLE001
+            print(f"dropped a bad reply ({type(err).__name__}: {err}); it stays in the inbox", flush=True)
     state["pending"] = keep
     if failed:
         raise failed
