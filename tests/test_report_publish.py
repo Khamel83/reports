@@ -191,7 +191,7 @@ class PublishStylesheet(unittest.TestCase):
             return subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
         with ThreadPoolExecutor(max_workers=2) as executor:
             results = list(executor.map(lambda _: retry(), range(2)))
-        self.assertEqual(sum(r.returncode == 0 for r in results), 1)
+        self.assertEqual(sum(r.returncode == 0 for r in results), 2)
         with open(counter) as handle:
             self.assertEqual(len(handle.readlines()), 1)
 

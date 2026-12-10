@@ -33,15 +33,17 @@ case "${1:-}" in
 esac
 # Snapshot is durable before credentials, checkout, or network are required.
 : "${REPORTS_CONTENT_DIR:?}"
-request_fields=$("$queue" get "$id") || exit 1
+if ! request_fields=$("$queue" get "$id"); then
+  prior=$("$queue" status "$id") || exit 1
+  state=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])' <<<"$prior")
+  [ "$state" = delivered ] && { echo "$prior"; exit 0; }
+  exit 1
+fi
 repo=$(printf "%s\n" "$request_fields" | sed -n 1p)
 slug=$(printf "%s\n" "$request_fields" | sed -n 2p)
 file=$(printf "%s\n" "$request_fields" | sed -n 3p)
 created_pt=$(printf "%s\n" "$request_fields" | sed -n 4p)
 queue_lock=$("$queue" lock-path)
-exec 8>>"$queue_lock"
-python3 -I -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
-"$queue" latest "$id"
 # One publish at a time on the content checkout: the reset below must never touch another run's files. The lock is a
 # kernel lock (flock) on a file in .git, held through fd 9 by this shell; the kernel drops it when the shell and its
 # children end in any way (exit, kill, power loss), so no stale lock is left. Push and deploy run with fd 9 closed, so
@@ -55,8 +57,17 @@ for _ in range(300):
     except BlockingIOError:
         time.sleep(1)
 sys.exit(3)' || { echo "another publish holds $lock" >&2; exit 3; }
-[ -f "$file" ] || { echo "pending report is already delivered or missing: $id" >&2; exit 1; }
+if [ ! -f "$file" ]; then
+  prior=$("$queue" status "$id") || exit 1
+  state=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])' <<<"$prior")
+  [ "$state" = delivered ] && { echo "$prior"; exit 0; }
+  exit 1
+fi
 dest="$REPORTS_CONTENT_DIR/$repo/$slug"
+exec 8>>"$queue_lock"
+python3 -I -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
+"$queue" latest "$id"
+exec 8>&-
 "$queue" guard-current "$id" "$dest/index.html"
 # A completed deployment only needs readback; never redeploy it to chase stale indexes.
 checkpoint_dir=$(dirname "$file")
@@ -89,6 +100,11 @@ if [ -n "$branch" ] && git -C "$REPORTS_CONTENT_DIR" rev-parse --verify -q "refs
   git -C "$REPORTS_CONTENT_DIR" merge --ff-only -q "refs/remotes/origin/$branch"
 fi
 "$queue" guard-current "$id" "$dest/index.html"
+# Recheck order immediately before preparation. The content lock serializes deploys.
+exec 8>>"$queue_lock"
+python3 -I -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
+"$queue" latest "$id"
+exec 8>&-
 mkdir -p "$dest" "$REPORTS_CONTENT_DIR/_"
 # Browsers keep /_/tokens.css for hours (the host sends max-age=14400), so every page links it with a version.
 # A new stylesheet restamps all pages; that commit starts with "restyle", which the dashboard does not count as a change.

@@ -49,6 +49,8 @@ The private spool defaults to `${XDG_STATE_HOME:-$HOME/.local/state}/reports`; `
 An external scheduler can retry pending IDs. The commands do not schedule a retry by themselves. Reuse the same ID
 for retries. Supply a caller-generated ID before enqueue so the caller can recover after a lost response. Reuse the ID
 only with the same repo, slug and content. `lookup` also finds prior operations. Enqueue a new snapshot only for a new version.
+Origin availability is a precondition for a new deploy: the publisher must check canonical content first.
+A failed backup push is recorded when the subsequent origin check succeeds.
 The queue lock orders operations on one publisher host. Separate hosts do not share this lock. Current-content guards
 reject older requests when they see a newer published version, but concurrent deploys on separate hosts can still race.
 Use one publisher for strict ordering. A lightweight handoff uses `template/handoff.html`: set `<title>`, `report:kind` to `handoff`, and
