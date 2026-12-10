@@ -65,8 +65,9 @@
   --hw:700; --track:-.025em; --radius:16px;
 }
 @W(night) .hero{border-radius:0 0 32px 32px}
-@W(night) .hero .kicker,@W(night) .hero .stat b{color:oklch(.86 .13 var(--h))}
-@W(night) .stat{border-top-color:oklch(.86 .13 var(--h) / .5)}
+@W(night){--hero-accent:oklch(.86 .13 var(--h))}
+@W(night) .hero .kicker,@W(night) .hero .stat b{color:var(--hero-accent)}
+@W(night) .stat{border-top-color:color-mix(in oklch,var(--hero-accent) 50%,transparent)}
 @W(night) .steps>.done::before{background:var(--accent-fill);border-color:var(--accent-fill);color:oklch(.2 .05 288)}
 
 /* Dawn: the 5 AM morning report. The same voice as Night, with the sky turning: a sunrise band. */
@@ -98,7 +99,8 @@
   --hero:light-dark(oklch(.34 .07 160),oklch(.3 .06 162)); --on-hero:oklch(.97 .01 150);
   --hw:800; --track:-.03em;
 }
-@W(route) .hero .kicker,@W(route) .hero .stat b{color:oklch(.88 .12 var(--h))}
+@W(route){--hero-accent:oklch(.88 .12 var(--h))}
+@W(route) .hero .kicker,@W(route) .hero .stat b{color:var(--hero-accent)}
 @W(route) .timeline>li{border-top-width:3px;position:relative;padding-top:18px}
 @W(route) .timeline>li::before{content:"";position:absolute;top:-9px;left:0;width:12px;height:12px;border-radius:50%;background:var(--bg);border:3px solid var(--line)}
 @W(route) .timeline>.done::before{background:var(--accent-fill);border-color:var(--accent-fill)}
@@ -191,4 +193,4 @@
 
 @media (max-width:760px){@R .hero:has(.stats){display:flex} @R .hero>.stats{order:2;margin-top:28px;align-self:stretch} @R .hero:has(.stats)>.lede{margin-bottom:0}}
 @media (prefers-reduced-motion:reduce){@R .bars>li>b::before{transition:none}}
-@media print{@R{--hero:#fff;--on-hero:#000;--bg:#fff;--bg-2:#fff}}
+@media print{@R{--hero:#fff;--on-hero:#000;--hero-accent:#000;--bg:#fff;--bg-2:#fff}}

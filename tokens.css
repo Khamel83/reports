@@ -317,8 +317,9 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
   --hw:700; --track:-.025em; --radius:16px;
 }
 :root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .hero{border-radius:0 0 32px 32px}
-:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .hero .kicker,:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .hero .stat b{color:oklch(.86 .13 var(--h))}
-:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .stat{border-top-color:oklch(.86 .13 var(--h) / .5)}
+:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])){--hero-accent:oklch(.86 .13 var(--h))}
+:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .hero .kicker,:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .hero .stat b{color:var(--hero-accent)}
+:root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .stat{border-top-color:color-mix(in oklch,var(--hero-accent) 50%,transparent)}
 :root:is(:has(meta[name="report:world"][content="night"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="bed"])) .steps>.done::before{background:var(--accent-fill);border-color:var(--accent-fill);color:oklch(.2 .05 288)}
 
 /* Dawn: the 5 AM morning report. The same voice as Night, with the sky turning: a sunrise band. */
@@ -350,7 +351,8 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
   --hero:light-dark(oklch(.34 .07 160),oklch(.3 .06 162)); --on-hero:oklch(.97 .01 150);
   --hw:800; --track:-.03em;
 }
-:root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .hero .kicker,:root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .hero .stat b{color:oklch(.88 .12 var(--h))}
+:root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])){--hero-accent:oklch(.88 .12 var(--h))}
+:root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .hero .kicker,:root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .hero .stat b{color:var(--hero-accent)}
 :root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .timeline>li{border-top-width:3px;position:relative;padding-top:18px}
 :root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .timeline>li::before{content:"";position:absolute;top:-9px;left:0;width:12px;height:12px;border-radius:50%;background:var(--bg);border:3px solid var(--line)}
 :root:is(:has(meta[name="report:world"][content="route"]),:not(:has(meta[name="report:world"])):has(meta[name="report:kind"][content="plan"])) .timeline>.done::before{background:var(--accent-fill);border-color:var(--accent-fill)}
@@ -443,7 +445,7 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
 
 @media (max-width:760px){:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero:has(.stats){display:flex} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero>.stats{order:2;margin-top:28px;align-self:stretch} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero:has(.stats)>.lede{margin-bottom:0}}
 @media (prefers-reduced-motion:reduce){:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .bars>li>b::before{transition:none}}
-@media print{:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])){--hero:#fff;--on-hero:#000;--bg:#fff;--bg-2:#fff}}
+@media print{:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])){--hero:#fff;--on-hero:#000;--hero-accent:#000;--bg:#fff;--bg-2:#fff}}
 /* Slug hue turn (generated). */
 :root:has(meta[name="report:ticket"][content$="0"]){--shift:0.77}
 :root:has(meta[name="report:ticket"][content$="1"]){--shift:0.37}
