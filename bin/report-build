@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+"""report-build <source.json|source.yaml> [-o page.html]  — make a report page from a data file.
+
+The agent writes data, not HTML: a title, a one-sentence answer, and sections of typed blocks. This builds the page
+in the design (DESIGN.md): the kind picks the world, the blocks pick the layout, and every decision card gets the
+markup the reply box needs. A bad source stops with the path of the bad field, e.g.
+  sections[1].blocks[0].bars.items[2].value: must be a number
+Then publish the page as usual: publish.sh <repo> <slug> page.html. Example source: template/source.yaml.
+
+Blocks (one key each): text, note, verdict, decision, cards, steps, flow, timeline, bars, split, table, line, slider, code.
+Text fields take **bold**, `code` and [link](https://...). YAML needs PyYAML (the system python3 has it); JSON
+needs nothing.
+"""
+import html
+import json
+import math
+import re
+import sys
+
+KINDS = {"plan", "review", "status", "research", "report", "bed", "morning", "decision"}
+STATES = {"done", "now", "", None}
+
+
+class Bad(ValueError):
+    pass
+
+
+def need(cond, path, msg):
+    if not cond:
+        raise Bad(f"{path}: {msg}")
+
+
+def s(value, path, required=True, limit=2000):
+    if value is None and not required:
+        return ""
+    need(isinstance(value, (str, int, float)) and not isinstance(value, bool), path, "must be text")
+    value = str(value).strip()
+    need(value or not required, path, "must not be empty")
+    need(len(value) <= limit, path, f"longer than {limit} characters")
+    return value
+
+
+def num(value, path):
+    need(isinstance(value, (int, float)) and not isinstance(value, bool), path, "must be a number")
+    return float(value)
+
+
+def lst(value, path, least=1, most=40):
+    need(isinstance(value, list), path, "must be a list")
+    need(least <= len(value) <= most, path, f"must have {least} to {most} items")
+    return value
+
+
+def obj(value, path):
+    need(isinstance(value, dict), path, "must be a mapping")
+    return value
+
+
+def inline(text):
+    """Escape, then allow **bold**, `code` and [text](https://url)."""
+    out = html.escape(text)
+    out = re.sub(r"`([^`]+)`", r"<code>\1</code>", out)
+    out = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", out)
+    return re.sub(r"\[([^\]]+)\]\((https://[^)\s]+)\)", r'<a href="\2">\1</a>', out)
+
+
+def fmt(v):
+    """A number as people write it: no exponent, at most 6 decimals, no trailing zeros."""
+    v = float(v)
+    return str(int(v)) if v.is_integer() else f"{v:.6f}".rstrip("0").rstrip(".")
+
+
+def amount(v, unit):
+    """A value with its unit: a currency sign goes first ($3.6), any other unit after (34 s)."""
+    if unit in ("$", "€", "£"):
+        return html.escape(unit) + fmt(v)
+    return fmt(v) + (" " + html.escape(unit) if unit else "")
+
+
+# --- blocks -------------------------------------------------------------------------------------------------------
+
+def b_text(v, p):
+    return f"<p>{inline(s(v, p, limit=4000))}</p>"
+
+
+def b_note(v, p):
+    return f'<p class="note">{inline(s(v, p))}</p>'
+
+
+def b_code(v, p):
+    return f"<pre><code>{html.escape(s(v, p, limit=8000))}</code></pre>"
+
+
+def b_verdict(v, p):
+    v = obj(v, p)
+    return (f'<div class="card verdict"><strong>{inline(s(v.get("title"), p + ".title", limit=200))}</strong>'
+            f'<p>{inline(s(v.get("text"), p + ".text"))}</p></div>')
+
+
+def b_decision(v, p):
+    v = obj(v, p)
+    q = s(v.get("question"), p + ".question", limit=200)
+    choices = [s(c, f"{p}.choices[{i}]", limit=80) for i, c in enumerate(lst(v.get("choices"), p + ".choices", 2, 6))]
+    need(all("|" not in c for c in choices), p + ".choices", 'must not contain "|"')
+    rec = s(v.get("recommended"), p + ".recommended", required=False, limit=80)
+    need(not rec or rec in choices, p + ".recommended", "must be one of the choices")
+    ordered = ([rec] if rec else []) + [c for c in choices if c != rec]
+    why = s(v.get("why"), p + ".why", required=False)
+    lead = f"<strong>Recommended: {html.escape(rec)}.</strong> " if rec else ""
+    return (f'<div class="card ask" data-choices="{html.escape("|".join(ordered))}"><h3>{html.escape(q)}</h3>'
+            f'<p>{lead}{inline(why)}</p></div>')
+
+
+def b_cards(v, p):
+    out = []
+    for i, c in enumerate(lst(v, p, 1, 12)):
+        c, q = obj(c, f"{p}[{i}]"), f"{p}[{i}]"
+        tag = s(c.get("tag"), q + ".tag", required=False, limit=30)
+        tone = c.get("tone")
+        need(tone in (None, "good", "warn", "bad"), q + ".tone", "must be good, warn or bad")
+        tag = f' <span class="tag{" " + tone if tone else ""}">{html.escape(tag)}</span>' if tag else ""
+        out.append(f'<div class="card"><h3>{inline(s(c.get("title"), q + ".title", limit=200))}{tag}</h3>'
+                   f'<p>{inline(s(c.get("text"), q + ".text"))}</p></div>')
+    return f'<div class="grid">{"".join(out)}</div>'
+
+
+def state_of(item, q):
+    st = item.get("state")
+    need(st is None or (isinstance(st, str) and st in STATES), q + ".state", "must be done or now")
+    return f' class="{st}"' if st else ""
+
+
+def b_steps(v, p):
+    out = []
+    for i, it in enumerate(lst(v, p, 1, 20)):
+        q = f"{p}[{i}]"
+        it = {"text": it} if isinstance(it, str) else obj(it, q)
+        st = state_of(it, q)
+        label = {' class="done"': "Done", ' class="now"': "Now"}.get(st, "")
+        out.append(f'<li{st}>{inline(s(it.get("text"), q + ".text", limit=300))}'
+                   f'{f" <span>{label}</span>" if label else ""}</li>')
+    return f'<ol class="steps">{"".join(out)}</ol>'
+
+
+def b_flow(v, p):
+    items = lst(v, p, 2, 4)
+    return '<div class="flow">' + "".join(
+        f'<div><h3>{inline(s(obj(it, f"{p}[{i}]").get("title"), f"{p}[{i}].title", limit=120))}</h3>'
+        f'<p>{inline(s(it.get("text"), f"{p}[{i}].text"))}</p></div>' for i, it in enumerate(items)) + "</div>"
+
+
+def b_timeline(v, p):
+    out = []
+    for i, it in enumerate(lst(v, p, 1, 12)):
+        q = f"{p}[{i}]"
+        it = obj(it, q)
+        out.append(f'<li{state_of(it, q)}><b>{html.escape(s(it.get("label"), q + ".label", limit=20))}</b>'
+                   f'<h3>{inline(s(it.get("title"), q + ".title", limit=120))}</h3>'
+                   f'<p>{inline(s(it.get("text"), q + ".text", required=False))}</p></li>')
+    return f'<ol class="timeline">{"".join(out)}</ol>'
+
+
+def figure(v, p, body):
+    title = s(v.get("title"), p + ".title", limit=200)
+    small = " · ".join(x for x in (s(v.get("source"), p + ".source", required=False, limit=200),
+                                   s(v.get("unit"), p + ".unit", required=False, limit=40)) if x)
+    small = f" <small>{html.escape(small)}</small>" if small else ""
+    return f'<figure class="chart"><figcaption>{inline(title)}{small}</figcaption>{body}</figure>'
+
+
+def b_bars(v, p):
+    v = obj(v, p)
+    items = lst(v.get("items"), p + ".items", 1, 20)
+    vals = [num(obj(it, f"{p}.items[{i}]").get("value"), f"{p}.items[{i}].value") for i, it in enumerate(items)]
+    need(all(x >= 0 for x in vals), p + ".items", "values must be 0 or more")
+    top, unit = max(vals) or 1, s(v.get("unit"), p + ".unit", required=False, limit=40)
+    rows = []
+    for i, (it, x) in enumerate(zip(items, vals)):
+        cls = " ".join(c for c in ("hot", "mute") if it.get(c))
+        rows.append(f'<li{f" class={chr(34)}{cls}{chr(34)}" if cls else ""} style="--v:{x / top:.3f}">'
+                    f'<span>{html.escape(s(it.get("label"), f"{p}.items[{i}].label", limit=80))}</span>'
+                    f'<b>{amount(x, unit)}</b></li>')
+    return figure(v, p, f'<ul class="bars">{"".join(rows)}</ul>')
+
+
+def b_split(v, p):
+    v = obj(v, p)
+    items = lst(v.get("items"), p + ".items", 2, 6)
+    vals = [num(obj(it, f"{p}.items[{i}]").get("value"), f"{p}.items[{i}].value") for i, it in enumerate(items)]
+    need(all(x > 0 for x in vals), p + ".items", "values must be more than 0")
+    total = sum(vals)
+    parts = "".join(f'<i style="--v:{x / total:.3f}">{html.escape(s(it.get("label"), f"{p}.items[{i}].label", limit=40))} '
+                    f'{round(100 * x / total)}%</i>' for i, (it, x) in enumerate(zip(items, vals)))
+    return figure(v, p, f'<div class="split">{parts}</div>')
+
+
+def b_table(v, p):
+    v = obj(v, p)
+    head = [s(h, f"{p}.head[{i}]", limit=80) for i, h in enumerate(lst(v.get("head"), p + ".head", 2, 8))]
+    rows = lst(v.get("rows"), p + ".rows", 1, 60)
+    body = ""
+    for r, row in enumerate(rows):
+        cells = lst(row, f"{p}.rows[{r}]", len(head), len(head))
+        body += "<tr>" + "".join(f"<td>{inline(s(c, f'{p}.rows[{r}][{i}]', required=False, limit=400))}</td>"
+                                 for i, c in enumerate(cells)) + "</tr>"
+    return f'<table><tr>{"".join(f"<th>{html.escape(h)}</th>" for h in head)}</tr>{body}</table>'
+
+
+def b_line(v, p):
+    """A line over time: points [[label, value], ...]; an optional target draws a dashed line."""
+    v = obj(v, p)
+    pts = lst(v.get("points"), p + ".points", 2, 60)
+    labels, vals = [], []
+    for i, pt in enumerate(pts):
+        pt = lst(pt, f"{p}.points[{i}]", 2, 2)
+        labels.append(s(pt[0], f"{p}.points[{i}][0]", limit=20))
+        vals.append(num(pt[1], f"{p}.points[{i}][1]"))
+    target = v.get("target")
+    lo, hi = min(vals + ([num(target, p + ".target")] if target is not None else [])), \
+        max(vals + ([float(target)] if target is not None else []))
+    lo, hi = min(lo, 0), hi if hi > lo else lo + 1
+    w, h, pad = 640, 220, 28
+    x = lambda i: pad + i * (w - 2 * pad) / (len(vals) - 1)
+    y = lambda val: h - pad - (val - lo) / (hi - lo) * (h - 2 * pad)
+    line = " ".join(f"{x(i):.1f},{y(val):.1f}" for i, val in enumerate(vals))
+    area = f"{x(0):.1f},{y(lo):.1f} {line} {x(len(vals) - 1):.1f},{y(lo):.1f}"
+    grid = "".join(f'<line class="grid" x1="{pad}" x2="{w - pad}" y1="{y(lo + k * (hi - lo) / 4):.1f}" '
+                   f'y2="{y(lo + k * (hi - lo) / 4):.1f}"/>' for k in range(5))
+    tgt = (f'<line class="target" x1="{pad}" x2="{w - pad}" y1="{y(float(target)):.1f}" y2="{y(float(target)):.1f}"/>'
+           f'<text x="{pad + 4}" y="{y(float(target)) - 6:.1f}">target {fmt(float(target))}</text>'
+           if target is not None else "")
+    ends = (f'<text x="{x(0):.1f}" y="{h - 6}">{html.escape(labels[0])}</text>'
+            f'<text x="{x(len(vals) - 1):.1f}" y="{h - 6}" text-anchor="end">{html.escape(labels[-1])}</text>'
+            f'<text x="{x(len(vals) - 1):.1f}" y="{y(vals[-1]) - 8:.1f}" text-anchor="end">{fmt(vals[-1])}</text>')
+    title = s(v.get("title"), p + ".title", limit=200)
+    desc = f"{title}: from {fmt(vals[0])} at {labels[0]} to {fmt(vals[-1])} at {labels[-1]}"
+    svg = (f'<svg role="img" aria-label="{html.escape(desc)}" viewBox="0 0 {w} {h}">{grid}{tgt}'
+           f'<polygon class="area" points="{area}"/><polyline class="line" points="{line}"/>'
+           f'<circle class="dot" cx="{x(len(vals) - 1):.1f}" cy="{y(vals[-1]):.1f}" r="4"/>{ends}</svg>')
+    return figure(v, p, svg)
+
+
+TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*)|([-+*/(),]))")
+
+
+def formula(text, name, p):
+    """Parse a formula over one input: numbers, the input name, + - * / ( ), unary -, min(a, b), max(a, b).
+    Returns (JavaScript source, a Python function) built from the same tree, so the page and the build agree."""
+    toks, pos = [], 0
+    while pos < len(text.rstrip()):
+        m = TOKEN.match(text, pos)
+        need(m and m.end() > pos, p, f"cannot read the formula near {text[pos:pos + 10]!r}")
+        toks.append(next(g for g in m.groups() if g is not None))
+        pos = m.end()
+    at = [0]
+
+    def peek():
+        return toks[at[0]] if at[0] < len(toks) else None
+
+    def take(want=None):
+        tok = peek()
+        need(tok is not None and (want is None or tok == want), p, f"expected {want or 'more'} at token {at[0] + 1}")
+        at[0] += 1
+        return tok
+
+    def atom():
+        tok = take()
+        if re.fullmatch(r"\d+(?:\.\d+)?", tok):
+            x = float(tok)
+            need(math.isfinite(x), p, f"number {tok[:12]}... is too large")
+            return repr(x), (lambda v, x=x: x)  # exact and normalised: "010" is 10.0 in both languages
+        if tok == name:
+            return "v", (lambda v: v)
+        if tok in ("min", "max"):
+            take("(")
+            a = expr()
+            take(",")
+            b = expr()
+            take(")")
+            fn = min if tok == "min" else max
+            return f"Math.{tok}({a[0]}, {b[0]})", (lambda v, a=a[1], b=b[1], fn=fn: fn(a(v), b(v)))
+        if tok == "(":
+            inner = expr()
+            take(")")
+            return f"({inner[0]})", inner[1]
+        need(False, p, f"unexpected {tok!r} (use {name}, numbers, + - * / ( ), min, max)")
+
+    def unary():
+        if peek() == "-":
+            take()
+            js, fn = unary()
+            return f"(-{js})", (lambda v, fn=fn: -fn(v))
+        return atom()
+
+    def term():
+        js, fn = unary()
+        while peek() in ("*", "/"):
+            op = take()
+            rjs, rfn = unary()
+            js = f"{js} {op} {rjs}"
+            fn = (lambda v, a=fn, b=rfn: a(v) * b(v)) if op == "*" else (lambda v, a=fn, b=rfn: a(v) / b(v))
+        return js, fn
+
+    def expr():
+        js, fn = term()
+        while peek() in ("+", "-"):
+            op = take()
+            rjs, rfn = term()
+            js = f"{js} {op} {rjs}"
+            fn = (lambda v, a=fn, b=rfn: a(v) + b(v)) if op == "+" else (lambda v, a=fn, b=rfn: a(v) - b(v))
+        return js, fn
+
+    need(toks, p, "must not be empty")
+    result = expr()
+    need(peek() is None, p, f"unexpected {peek()!r} at token {at[0] + 1}")
+    return result
+
+
+SLIDERS = []
+
+
+def b_slider(v, p):
+    """A "what if": one range input, a readout computed by a formula. The markup holds the first value."""
+    v = obj(v, p)
+    name = s(v.get("name"), p + ".name", limit=30)
+    need(re.fullmatch(r"[a-z_][a-z0-9_]*", name) and name not in ("min", "max"), p + ".name",
+         "must be a lowercase word")
+    lo, hi, start = num(v.get("min"), p + ".min"), num(v.get("max"), p + ".max"), num(v.get("value"), p + ".value")
+    step = num(v.get("step", 1), p + ".step")
+    need(lo < hi and lo <= start <= hi and step > 0, p, "needs min < max, min <= value <= max, step > 0")
+    need(abs((start - lo) / step - round((start - lo) / step)) < 1e-9, p + ".value", "must be min plus a whole number of steps")
+    js, fn = formula(s(v.get("show"), p + ".show", limit=200), name, p + ".show")
+    readout = s(v.get("readout"), p + ".readout", limit=200)
+    need(readout.count("{}") == 1, p + ".readout", 'must hold "{}" once, where the result goes')
+    try:
+        first = fn(start)
+    except ZeroDivisionError:
+        raise Bad(f"{p}.show: divides by zero at the first value")
+    need(math.isfinite(first), p + ".show", "the first value is not a finite number")
+    ident = f"s{len(SLIDERS) + 1}"
+    SLIDERS.append((ident, js, readout))
+    unit = s(v.get("unit"), p + ".unit", required=False, limit=20)
+    label = s(v.get("label"), p + ".label", limit=120)
+    pre, post = (html.escape(x) for x in readout.split("{}"))
+    return (f'<div class="control"><label for="{ident}">{html.escape(label)}</label>'
+            f'<input id="{ident}" type="range" min="{fmt(lo)}" max="{fmt(hi)}" step="{fmt(step)}" value="{fmt(start)}">'
+            f'<output for="{ident}">{fmt(start)}{" " + html.escape(unit) if unit else ""}</output></div>'
+            f'<p class="readout" id="{ident}-out">{pre}<b>{fmt(round(first, 2))}</b>{post}</p>')
+
+
+BLOCKS = {name[2:]: fn for name, fn in globals().items() if name.startswith("b_")}
+
+
+def slider_script():
+    if not SLIDERS:
+        return ""
+    parts = []
+    for ident, js, _ in SLIDERS:
+        parts.append(f'["{ident}",v=>{js}]')
+    return ("<script>for(const[id,f]of[" + ",".join(parts) + "]){const i=document.getElementById(id),"
+            "o=i.parentNode.querySelector('output'),r=document.getElementById(id+'-out').querySelector('b'),"
+            "u=o.textContent.replace(/^[-\\d.]+/,'');const go=()=>{const v=+i.value;o.textContent=v+u;"
+            "r.textContent=+f(v).toFixed(2)};i.addEventListener('input',go)}</script>")
+
+
+def build(src):
+    SLIDERS.clear()
+    src = obj(src, "source")
+    kind = s(src.get("kind"), "kind", limit=20).lower()
+    need(kind in KINDS, "kind", "must be one of " + ", ".join(sorted(KINDS)))
+    repo = s(src.get("repo"), "repo", limit=64)
+    need(re.fullmatch(r"[a-z0-9][a-z0-9._-]*", repo), "repo", "must be the lowercase repo folder name")
+    ticket = s(src.get("ticket"), "ticket", required=False, limit=64)
+    date = s(src.get("date"), "date", limit=40)
+    title = s(src.get("title"), "title", limit=200)
+    summary = s(src.get("summary"), "summary", limit=300)
+    lede = s(src.get("lede", summary), "lede", limit=600)
+    stats = ""
+    if src.get("stats") is not None:
+        items = lst(src["stats"], "stats", 2, 4)
+        stats = '<div class="stats">' + "".join(
+            f'<div class="stat"><b>{html.escape(s(obj(st, f"stats[{i}]").get("n"), f"stats[{i}].n", limit=12))}</b>'
+            f'{html.escape(s(st.get("label"), f"stats[{i}].label", limit=40))}</div>' for i, st in enumerate(items)) + "</div>"
+    sections = []
+    for i, sec in enumerate(lst(src.get("sections"), "sections", 1, 20)):
+        q = f"sections[{i}]"
+        sec = obj(sec, q)
+        blocks = []
+        for j, blk in enumerate(lst(sec.get("blocks"), q + ".blocks", 1, 30)):
+            bq = f"{q}.blocks[{j}]"
+            blk = obj(blk, bq)
+            need(len(blk) == 1, bq, "must have exactly one block type, e.g. {text: ...}")
+            (name, value), = blk.items()
+            need(name in BLOCKS, bq, f"unknown block {name!r}; use one of: " + ", ".join(sorted(BLOCKS)))
+            blocks.append(BLOCKS[name](value, f"{bq}.{name}"))
+        sections.append(f'<section>\n<h2>{inline(s(sec.get("title"), q + ".title", limit=120))}</h2>\n'
+                        + "\n".join(blocks) + "\n</section>")
+    foot = src.get("footer")
+    if isinstance(foot, dict):
+        bits = [f"Written by {html.escape(s(foot.get('author'), 'footer.author', limit=120))} on {html.escape(date)}."]
+        if foot.get("sources"):
+            bits.append("Sources: " + ", ".join(inline(s(x, f"footer.sources[{k}]", limit=300))
+                                               for k, x in enumerate(lst(foot["sources"], "footer.sources"))) + ".")
+        if foot.get("unverified"):
+            bits.append("Not verified: " + "; ".join(inline(s(x, f"footer.unverified[{k}]", limit=300))
+                                                    for k, x in enumerate(lst(foot["unverified"], "footer.unverified"))) + ".")
+        foot = " ".join(bits)
+    else:
+        foot = inline(s(foot, "footer", limit=1000))
+    kicker = " · ".join(html.escape(x) for x in (repo, ticket, date) if x)
+    meta = (f'<meta name="report:kind" content="{kind}"><meta name="report:repo" content="{html.escape(repo)}">'
+            f'<meta name="report:ticket" content="{html.escape(ticket)}"><meta name="report:created" content="{html.escape(date)}">\n'
+            f'<meta name="report:summary" content="{html.escape(summary)}">\n<meta name="report:source" content="report-build">')
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(title)}</title>
+{meta}
+<link rel="stylesheet" href="/_/tokens.css">
+</head><body><main>
+<header class="hero">
+<p class="kicker">{kicker}</p>
+<h1>{html.escape(title)}</h1>
+<p class="lede">{inline(lede)}</p>
+{stats}
+</header>
+{chr(10).join(sections)}
+<footer class="meta">{foot}</footer>
+{slider_script()}</main></body></html>
+"""
+
+
+def load(path):
+    text = open(path, encoding="utf-8").read()
+    if path.endswith((".yaml", ".yml")):
+        try:
+            import yaml
+        except ImportError:
+            sys.exit("report-build: YAML needs PyYAML; use /usr/bin/python3, or write the source as JSON")
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as err:
+            raise ValueError(str(err).replace("\n", " "))
+    return json.loads(text)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    out = None
+    if "-o" in argv:
+        i = argv.index("-o")
+        if i + 1 >= len(argv):
+            sys.exit("report-build: -o needs a file name")
+        out = argv[i + 1]
+    try:
+        src = load(argv[0])
+    except OSError as err:
+        sys.exit(f"report-build: cannot read {argv[0]}: {err.strerror}")
+    except ValueError as err:  # JSON and YAML syntax errors (yaml.YAMLError is not a ValueError: see load)
+        sys.exit(f"report-build: {argv[0]} is not valid: {err}")
+    try:
+        page = build(src)
+    except Bad as err:
+        sys.exit(f"report-build: {argv[0]}: {err}")
+    if out:
+        with open(out, "w", encoding="utf-8") as handle:
+            handle.write(page)
+    else:
+        sys.stdout.write(page)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

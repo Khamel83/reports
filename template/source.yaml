@@ -1,0 +1,50 @@
+# A report as data. Build: /usr/bin/python3 bin/report-build template/source.yaml -o page.html
+# Then publish page.html as usual. Every field is checked; an error names the bad field.
+kind: plan                      # picks the look: plan, review, status, research, report, bed, decision
+repo: demo
+ticket: BATCH
+date: Dec 10, 2026
+title: Batch or live calls for transcripts
+summary: Batch is cheaper above 400 calls a day; we make about 600, so switch to batch.
+lede: Batch is cheaper above **400 calls a day**. We make about 600, so batch saves about $1.20 a day.
+stats:
+  - {n: "600", label: calls a day}
+  - {n: "$1.20", label: saved a day}
+sections:
+  - title: The answer
+    blocks:
+      - verdict: {title: Switch to batch, text: "Above 400 calls a day, batch costs less. The data below is fictional."}
+      - decision:
+          question: Switch transcripts to batch?
+          choices: [Switch to batch, Stay live]
+          recommended: Switch to batch
+          why: Saves about $1.20 a day; results come up to 1 hour later.
+  - title: Evidence
+    blocks:
+      - bars:
+          title: Cost per day at 600 calls
+          unit: $
+          items: [{label: Live, value: 3.6, mute: true}, {label: Batch, value: 2.4}]
+      - line:
+          title: Calls a day
+          points: [[Dec 1, 420], [Dec 4, 510], [Dec 7, 580], [Dec 10, 600]]
+          target: 400
+      - slider:
+          label: Calls a day
+          name: calls
+          min: 50
+          max: 1500
+          step: 50
+          value: 600
+          show: "calls * 0.006 - 2.4"
+          readout: "Batch saves ${} a day (negative: live is cheaper)."
+  - title: Next
+    blocks:
+      - steps:
+          - {text: Measure call volume, state: done}
+          - {text: Owner decision, state: now}
+          - Switch the worker to batch
+footer:
+  author: Claude (demo session)
+  sources: ["[pricing page](https://example.com/pricing)"]
+  unverified: [Volume after Dec 10]
