@@ -118,8 +118,16 @@ def main():
     handle.close()
     path = handle.name
     try:
-        subprocess.run([os.path.join(HERE, "report"), "publish", repo, slug, path], check=True,
-                       stdout=sys.stderr, timeout=200)
+        result = subprocess.run([os.path.join(HERE, "report"), "publish", repo, slug, path],
+                                capture_output=True, text=True, timeout=200)
+        sys.stderr.write(result.stdout + result.stderr)
+        if result.returncode:
+            for line in result.stderr.splitlines():
+                if line.startswith("queued: "):
+                    queued = json.loads(line[len("queued: "):])
+                    print(json.dumps(dict(state="pending", id=queued["id"], url=queued["url"], slack="not_sent")))
+                    raise SystemExit(result.returncode)
+            raise SystemExit(result.returncode)
     finally:
         os.unlink(path)
     url = f"https://{os.environ.get('REPORTS_HOST', 'reports.khamel.com')}/{repo}/{slug}/"

@@ -1,6 +1,8 @@
 """A page with no /_/tokens.css link is published with the design stylesheet."""
 import os
 import json
+import runpy
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import stat
 import subprocess
@@ -44,11 +46,17 @@ class PublishStylesheet(unittest.TestCase):
         with open(npx, "w") as handle:
             handle.write("#!/bin/sh\nexit 0\n")
         os.chmod(npx, os.stat(npx).st_mode | stat.S_IEXEC)
+        reader = os.path.join(stub, "read-report")
+        with open(reader, "w") as handle:
+            handle.write("#!/usr/bin/env python3\nimport os, sys\nfrom urllib.parse import urlsplit\n"
+                         "path = urlsplit(sys.argv[1]).path.lstrip('/')\n"
+                         "sys.stdout.buffer.write(open(os.path.join(os.environ['REPORTS_CONTENT_DIR'], path, 'index.html'), 'rb').read())\n")
+        os.chmod(reader, os.stat(reader).st_mode | stat.S_IEXEC)
         subprocess.run(["git", "init", "-q", "--bare", self.bare], check=True, env=GIT_ENV)
         subprocess.run(["git", "init", "-q", self.content], check=True, env=GIT_ENV)
         subprocess.run(["git", "-C", self.content, "remote", "add", "origin", self.bare], check=True, env=GIT_ENV)
         self.env = {**GIT_ENV, "PATH": stub + os.pathsep + os.environ["PATH"],
-                    "REPORTS_SPOOL_DIR": os.path.join(self.tmp, "spool"),
+                    "REPORTS_SPOOL_DIR": os.path.join(self.tmp, "spool"), "REPORTS_READ_COMMAND": reader,
                     "REPORTS_CONTENT_DIR": self.content, "REPORTS_PROJECT": "test",
                     "CLOUDFLARE_API_TOKEN": "test", "CLOUDFLARE_ACCOUNT_ID": "test"}
 
@@ -109,6 +117,154 @@ class PublishStylesheet(unittest.TestCase):
         for index in ("index.html", "_/by-repo/index.html"):
             with open(os.path.join(self.content, index)) as handle:
                 self.assertIn('href="/demo/delivery/"', handle.read())
+
+
+    def test_duplicate_operation_and_lost_receipt_recover_by_id(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        identifier = "a" * 32
+        cmd = [REPORT, "enqueue", "demo", "stable", self.page, "--id", identifier]
+        first = subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=True)
+        second = subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(json.loads(first.stdout)["id"], json.loads(second.stdout)["id"])
+        delivered = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        self.assertEqual(delivered.returncode, 0, delivered.stderr)
+        lookup = subprocess.run([REPORT, "lookup", "demo", "stable"], capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(len(lookup.stdout.splitlines()), 1)
+        self.assertEqual(json.loads(lookup.stdout)["state"], "delivered")
+        again = subprocess.run(cmd, capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(json.loads(again.stdout)["url"], json.loads(first.stdout)["url"])
+
+    def test_live_index_failure_rechecks_without_redeploy(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        identifier = "b" * 32
+        subprocess.run([REPORT, "enqueue", "demo", "stale", self.page, "--id", identifier],
+                       capture_output=True, text=True, env=self.env, check=True)
+        counter = os.path.join(self.tmp, "deploy-count")
+        npx = os.path.join(self.tmp, "bin", "npx")
+        with open(npx, "w") as handle:
+            handle.write(f"#!/bin/sh\necho deployed >> '{counter}'\n")
+        reader = self.env["REPORTS_READ_COMMAND"]
+        with open(reader) as handle:
+            original = handle.read()
+        with open(reader, "w") as handle:
+            handle.write(original.replace("path = urlsplit", "path = urlsplit").replace(
+                "sys.stdout.buffer.write(open(", "if path == '_/by-repo/': sys.stdout.write('stale'); sys.exit(0)\nsys.stdout.buffer.write(open("))
+        failed = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(failed.returncode, 0)
+        state = subprocess.run([REPORT, "status", identifier], capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(json.loads(state.stdout)["state"], "pending")
+        with open(reader, "w") as handle:
+            handle.write(original)
+        read_only_env = {k: v for k, v in self.env.items() if k not in
+                         ("REPORTS_PROJECT", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")}
+        success = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=read_only_env)
+        self.assertEqual(success.returncode, 0, success.stderr)
+        with open(counter) as handle:
+            self.assertEqual(len(handle.readlines()), 1)
+
+    def test_older_pending_version_cannot_replace_newer_delivery(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        for identifier in ("c" * 32, "d" * 32):
+            subprocess.run([REPORT, "enqueue", "demo", "same", self.page, "--id", identifier],
+                           capture_output=True, text=True, env=self.env, check=True)
+        result = subprocess.run([REPORT, "retry", "d" * 32], capture_output=True, text=True, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        older = subprocess.run([REPORT, "retry", "c" * 32], capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(older.returncode, 0)
+        status = subprocess.run([REPORT, "status", "c" * 32], capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(json.loads(status.stdout)["state"], "superseded")
+
+
+    def test_concurrent_retries_deploy_once(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        identifier = "e" * 32
+        subprocess.run([REPORT, "enqueue", "demo", "race", self.page, "--id", identifier],
+                       capture_output=True, text=True, env=self.env, check=True)
+        counter = os.path.join(self.tmp, "deploy-count")
+        with open(os.path.join(self.tmp, "bin", "npx"), "w") as handle:
+            handle.write(f"#!/bin/sh\necho deployed >> '{counter}'\n")
+        def retry():
+            return subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(executor.map(lambda _: retry(), range(2)))
+        self.assertEqual(sum(r.returncode == 0 for r in results), 2)
+        with open(counter) as handle:
+            self.assertEqual(len(handle.readlines()), 1)
+
+    def test_handoff_index_keeps_original_pacific_date(self):
+        page = EXPLAINER.replace("<title>", '<meta name="report:kind" content="handoff"><title>', 1)
+        with open(self.page, "w") as handle:
+            handle.write(page)
+        identifier = "f" * 32
+        subprocess.run([REPORT, "enqueue", "demo", "handoff", self.page, "--id", identifier],
+                       capture_output=True, text=True, env=self.env, check=True)
+        path = os.path.join(self.env["REPORTS_SPOOL_DIR"], "pending", identifier, "request.json")
+        with open(path) as handle:
+            request = json.load(handle)
+        request["created_pt"] = "2026-12-01T23:59:00-08:00"
+        with open(path, "w") as handle:
+            json.dump(request, handle)
+        delivered = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        self.assertEqual(delivered.returncode, 0, delivered.stderr)
+        for path in ("index.html", "_/by-repo/index.html"):
+            with open(os.path.join(self.content, path)) as handle:
+                self.assertIn("Tuesday, December 1, 2026" if path == "index.html" else "Dec 1, 11:59 PM PT", handle.read())
+
+
+    def test_edge_beacon_preserves_report_integrity(self):
+        normalize = runpy.run_path(os.path.join(ROOT, "bin", "report-queue"))["normalize_live"]
+        expected = b"<html><body>Original</body></html>"
+        beacon = (b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vabcdef" '
+                  b'integrity="sha384-YWJjZA==" data-cf-beacon=\'{"x":1}\' crossorigin="anonymous"></script>\n')
+        live = expected.replace(b"</body>", beacon + b"</body>")
+        self.assertEqual(normalize(live, expected), expected)
+        altered = live.replace(b"Original", b"Modified")
+        self.assertNotEqual(normalize(altered, expected), expected)
+
+
+    def test_identical_publish_keeps_original_date_and_page(self):
+        first = self.publish(EXPLAINER, "same-source")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        path = os.path.join(self.content, "demo", "same-source", "index.html")
+        with open(path) as handle:
+            before = handle.read()
+        second = self.publish(EXPLAINER, "same-source")
+        self.assertEqual(second.returncode, 0, second.stderr)
+        with open(path) as handle:
+            self.assertEqual(handle.read(), before)
+
+
+    def test_index_row_must_match_but_other_rows_can_change(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        identifier = "2" * 32
+        subprocess.run([REPORT, "enqueue", "demo", "row", self.page, "--id", identifier],
+                       capture_output=True, text=True, env=self.env, check=True)
+        reader = self.env["REPORTS_READ_COMMAND"]
+        with open(reader) as handle:
+            original = handle.read()
+        with open(reader, "w") as handle:
+            handle.write(original.replace("sys.stdout.buffer.write(open(", "data=open(").replace(
+                ", 'rb').read())", ", 'rb').read()\nif path in ('', '_/by-repo/'): data=data.replace(b'How the queue works', b'Stale title')\nsys.stdout.buffer.write(data)"))
+        stale = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        self.assertNotEqual(stale.returncode, 0)
+        with open(reader, "w") as handle:
+            handle.write(original.replace("sys.stdout.buffer.write(open(", "data=open(").replace(
+                ", 'rb').read())", ", 'rb').read()\nif path in ('', '_/by-repo/'): data += b'<li>unrelated</li>'\nsys.stdout.buffer.write(data)"))
+        verified = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+
+
+    def test_invalid_artifact_url_does_not_block_delivery(self):
+        page = EXPLAINER.replace("<title>", '<meta name="report:artifact" content="https://[bad"><title>', 1)
+        result = self.publish(page, "bad-artifact")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.content, "index.html")) as handle:
+            self.assertNotIn('href="https://[bad"', handle.read())
 
     def test_a_page_that_already_links_the_stylesheet_keeps_one_link(self):
         html = EXPLAINER.replace(
