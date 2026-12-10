@@ -142,6 +142,19 @@ def render(view, rows):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Reports</title>
 <link rel="stylesheet" href="/_/tokens.css">
+<script>
+// The dashboard wears a different world each day (DESIGN.md "Worlds"): the LA date picks it, so a refresh
+// on a new day shows a new look. It runs before paint; with scripts off the page keeps the base look.
+(() => {{
+  const ymd = new Intl.DateTimeFormat("en-CA", {{timeZone: "America/Los_Angeles"}}).format(new Date());
+  const day = Math.floor(Date.parse(ymd + "T00:00:00Z") / 864e5);
+  const worlds = ["studio", "proof", "night", "route", "instrument", "library", "dawn"];
+  const meta = document.createElement("meta");
+  meta.name = "report:world"; meta.content = worlds[day % worlds.length];
+  document.head.append(meta);
+  document.documentElement.style.setProperty("--shift", ((day * 0.618) % 2 - 1).toFixed(2));
+}})();
+</script>
 </head><body><main>
 <header class="hero">
 <p class="kicker">{html.escape(HOST)}</p>

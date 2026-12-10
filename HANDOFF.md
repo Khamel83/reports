@@ -84,7 +84,7 @@ Shared design revision: brief, research and interactive decision templates check
 ## Report worlds (Dec 9, 2026, 10:53 PM PT)
 
 Each report page gets one of seven worlds from its `report:kind`, with a slug-based hue turn (DESIGN.md "Worlds").
-No published HTML changes: `tokens.css` reads the meta tags with `:has()`. The dashboard keeps the base look.
+No published HTML changes: `tokens.css` reads the meta tags with `:has()`. Each report keeps its world; the dashboard wears a new world each day (owner, Dec 9, 10:57 PM PT).
 Reports may now carry their own inline style and script; start from `template/interactive.html`.
 Release: merge the PR, then any publish copies `tokens.css` and `fonts/` to `/_/` and restamps every page.
 Recheck: open one report per kind at 390 and 1440 px in dark and light; `python3 scripts/build-worlds.py --check`.

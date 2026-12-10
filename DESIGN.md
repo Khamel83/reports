@@ -2,7 +2,9 @@
 
 Every report has its own look. `tokens.css` holds a shared base and seven **worlds**; the page's `report:kind`
 tag picks its world, and the last character of its slug turns the world's colour, so two reports of the same
-kind still differ. The dashboard (`/`, `/_/by-repo/`) has no `report:kind` tag and keeps the base look.
+kind still differ. A report keeps its world for good. The dashboard (`/`, `/_/by-repo/`) is the exception: a small script in
+`bin/report-index` picks a new world each day (LA date), so the homepage changes daily; with scripts off it keeps
+the base look.
 Each report may add its own inline `<style>` and `<script>` for charts, sliders, players and editable numbers.
 No external scripts, fonts or images: the worlds' fonts are self-hosted at `/_/fonts/`.
 

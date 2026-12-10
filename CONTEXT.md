@@ -44,5 +44,5 @@ Deployed runtime state is not verified by this remote evidence.
 Owner decision, Dec 9, 2026: vary report palettes and layouts by subject. Use charts, playable material and editable data where they help the reader. Atlas was an example.
 
 Owner decisions, Dec 9, 2026, 10:53 PM PT: individualize every report (existing ones too, words unchanged); allow
-per-report inline scripts for charts, sliders and players; the homepage keeps its look. Implemented as worlds in
+per-report inline scripts for charts, sliders and players; each report keeps one fixed look, and the homepage changes its world every day (10:57 PM PT). Implemented as worlds in
 `tokens.css` (DESIGN.md "Worlds").
