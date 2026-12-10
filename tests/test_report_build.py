@@ -45,7 +45,7 @@ class Build(unittest.TestCase):
         self.assertIn('<div class="card ask" data-choices="B|A"><h3>Pick?</h3>', page)  # recommended first
         self.assertIn("<b>$4</b>", page)
         self.assertIn('id="s1-out">Saves <b>7</b> a day', page)  # 5*2-3, the first value in the markup
-        self.assertIn("v=>Math.max(0, v * 2 - 3)", page)
+        self.assertIn("v=>Math.max(0.0, v * 2.0 - 3.0)", page)
         self.assertIn("target 2", page)
         self.assertEqual(page.count("<script>"), 1)
 
