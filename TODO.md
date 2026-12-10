@@ -45,4 +45,4 @@
 - [x] R-11 Replies survive an expired sign-in (page checks sign-in before Send, keeps answers): https://github.com/Khamel83/reports/issues/39. Done: https://github.com/Khamel83/reports/pull/47
 - [x] R-42 Replies reach the originating session within seconds by push, without Factory: https://github.com/Khamel83/reports/issues/42 (after #37). Done: https://github.com/Khamel83/reports/pull/49
 - [x] R-43 Needs-you homepage: open decision cards at the top of `/` with age and link; `report:summary` required for new pages (owner, Dec 9, 2026, rethink step 2). Done: https://github.com/Khamel83/reports/pull/51
-- [ ] R-44 Data-file builder: agents write a YAML/JSON report source with typed blocks; one builder renders it (kind picks the world); new reports only (owner, Dec 9, 2026, rethink step 3).
+- [x] R-44 Data-file builder: agents write a YAML/JSON report source with typed blocks; one builder renders it (kind picks the world); new reports only (owner, Dec 9, 2026, rethink step 3). Done: https://github.com/Khamel83/reports/pull/52
