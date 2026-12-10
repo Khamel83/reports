@@ -45,7 +45,7 @@ class Build(unittest.TestCase):
         self.assertIn('<div class="card ask" data-choices="B|A"><h3>Pick?</h3>', page)  # recommended first
         self.assertIn("<b>$4</b>", page)
         self.assertIn('id="s1-out">Saves <b>7</b> a day', page)  # 5*2-3, the first value in the markup
-        self.assertIn("v=>Math.max(0,v*2-3)", page)
+        self.assertIn("v=>Math.max(0, v * 2 - 3)", page)
         self.assertIn("target 2", page)
         self.assertEqual(page.count("<script>"), 1)
 
@@ -63,9 +63,25 @@ class Build(unittest.TestCase):
                  "sections[0].blocks[1].decision.recommended")
 
     def test_formula_allows_only_the_input_numbers_and_min_max(self):
-        for f in ("calls + alert(1)", "calls.constructor", "this", "calls ** 2 ; x", "round(calls)"):
+        for f in ("calls + alert(1)", "calls.constructor", "this", "calls ** 2 ; x", "round(calls)",
+                  "calls // 2", "calls / * 2", "2 3", "(calls, 2)", "calls ** 2", "min(calls)", "calls / 0"):
             self.bad(lambda s, f=f: s["sections"][0]["blocks"][3]["slider"].update(show=f),
                      "sections[0].blocks[3].slider.show")
+
+    def test_formula_page_and_build_agree(self):
+        src = copy.deepcopy(SRC)
+        src["sections"][0]["blocks"][3]["slider"]["show"] = "calls - -1 * (2 - calls) / 4"
+        page = rb.build(src)
+        self.assertIn("v=>v - (-1) * (2 - v) / 4", page)
+        self.assertIn('id="s1-out">Saves <b>4.25</b>', page)  # 5 - (-1)*(2-5)/4 = 5 - 0.75
+
+    def test_numbers_print_without_exponent_and_bad_state_is_named(self):
+        self.assertEqual(rb.fmt(1234567), "1234567")
+        self.assertEqual(rb.fmt(0.1 + 0.2), "0.3")
+        self.bad(lambda s: s["sections"][0]["blocks"][5]["steps"][0].update(state=["x"]),
+                 "sections[0].blocks[5].steps[0].state")
+        self.bad(lambda s: s["sections"][0]["blocks"][3]["slider"].update(value=4.5),
+                 "sections[0].blocks[3].slider.value")
 
     def test_example_source_builds(self):
         path = HERE / ".." / "template" / "source.yaml"

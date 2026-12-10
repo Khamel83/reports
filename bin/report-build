@@ -13,6 +13,7 @@ needs nothing.
 """
 import html
 import json
+import math
 import re
 import sys
 
@@ -64,7 +65,9 @@ def inline(text):
 
 
 def fmt(v):
-    return f"{v:g}"
+    """A number as people write it: no exponent, at most 6 decimals, no trailing zeros."""
+    v = float(v)
+    return str(int(v)) if v.is_integer() else f"{v:.6f}".rstrip("0").rstrip(".")
 
 
 def amount(v, unit):
@@ -123,7 +126,7 @@ def b_cards(v, p):
 
 def state_of(item, q):
     st = item.get("state")
-    need(st in STATES, q + ".state", "must be done or now")
+    need(st is None or (isinstance(st, str) and st in STATES), q + ".state", "must be done or now")
     return f' class="{st}"' if st else ""
 
 
@@ -237,24 +240,78 @@ def b_line(v, p):
     return figure(v, p, svg)
 
 
-EXPR = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*)|([-+*/(),]))")
+TOKEN = re.compile(r"\s*(?:(\d+(?:\.\d+)?)|([a-z_][a-z0-9_]*)|([-+*/(),]))")
 
 
-def expression(text, name, p):
-    """A formula over one input: numbers, the input name, + - * / ( ), min, max. Returns JavaScript.
-    The result shows with at most 2 decimals, so no rounding function is needed."""
-    out, pos = [], 0
-    while pos < len(text):
-        m = EXPR.match(text, pos)
+def formula(text, name, p):
+    """Parse a formula over one input: numbers, the input name, + - * / ( ), unary -, min(a, b), max(a, b).
+    Returns (JavaScript source, a Python function) built from the same tree, so the page and the build agree."""
+    toks, pos = [], 0
+    while pos < len(text.rstrip()):
+        m = TOKEN.match(text, pos)
         need(m and m.end() > pos, p, f"cannot read the formula near {text[pos:pos + 10]!r}")
-        number, word, op = m.groups()
-        if word:
-            need(word in (name, "min", "max"), p, f"unknown name {word!r} (use {name}, min, max)")
-            out.append("v" if word == name else f"Math.{word}")
-        else:
-            out.append(number or op)
+        toks.append(next(g for g in m.groups() if g is not None))
         pos = m.end()
-    return "".join(out)
+    at = [0]
+
+    def peek():
+        return toks[at[0]] if at[0] < len(toks) else None
+
+    def take(want=None):
+        tok = peek()
+        need(tok is not None and (want is None or tok == want), p, f"expected {want or 'more'} at token {at[0] + 1}")
+        at[0] += 1
+        return tok
+
+    def atom():
+        tok = take()
+        if re.fullmatch(r"\d+(?:\.\d+)?", tok):
+            return tok, (lambda v, x=float(tok): x)
+        if tok == name:
+            return "v", (lambda v: v)
+        if tok in ("min", "max"):
+            take("(")
+            a = expr()
+            take(",")
+            b = expr()
+            take(")")
+            fn = min if tok == "min" else max
+            return f"Math.{tok}({a[0]}, {b[0]})", (lambda v, a=a[1], b=b[1], fn=fn: fn(a(v), b(v)))
+        if tok == "(":
+            inner = expr()
+            take(")")
+            return f"({inner[0]})", inner[1]
+        need(False, p, f"unexpected {tok!r} (use {name}, numbers, + - * / ( ), min, max)")
+
+    def unary():
+        if peek() == "-":
+            take()
+            js, fn = unary()
+            return f"(-{js})", (lambda v, fn=fn: -fn(v))
+        return atom()
+
+    def term():
+        js, fn = unary()
+        while peek() in ("*", "/"):
+            op = take()
+            rjs, rfn = unary()
+            js = f"{js} {op} {rjs}"
+            fn = (lambda v, a=fn, b=rfn: a(v) * b(v)) if op == "*" else (lambda v, a=fn, b=rfn: a(v) / b(v))
+        return js, fn
+
+    def expr():
+        js, fn = term()
+        while peek() in ("+", "-"):
+            op = take()
+            rjs, rfn = term()
+            js = f"{js} {op} {rjs}"
+            fn = (lambda v, a=fn, b=rfn: a(v) + b(v)) if op == "+" else (lambda v, a=fn, b=rfn: a(v) - b(v))
+        return js, fn
+
+    need(toks, p, "must not be empty")
+    result = expr()
+    need(peek() is None, p, f"unexpected {peek()!r} at token {at[0] + 1}")
+    return result
 
 
 SLIDERS = []
@@ -269,15 +326,15 @@ def b_slider(v, p):
     lo, hi, start = num(v.get("min"), p + ".min"), num(v.get("max"), p + ".max"), num(v.get("value"), p + ".value")
     step = num(v.get("step", 1), p + ".step")
     need(lo < hi and lo <= start <= hi and step > 0, p, "needs min < max, min <= value <= max, step > 0")
-    js = expression(s(v.get("show"), p + ".show", limit=200), name, p + ".show")
+    need(abs((start - lo) / step - round((start - lo) / step)) < 1e-9, p + ".value", "must be min plus a whole number of steps")
+    js, fn = formula(s(v.get("show"), p + ".show", limit=200), name, p + ".show")
     readout = s(v.get("readout"), p + ".readout", limit=200)
     need(readout.count("{}") == 1, p + ".readout", 'must hold "{}" once, where the result goes')
-    # The first value: evaluate the same formula in Python, with the same safe tokens.
-    py = js.replace("Math.min", "min").replace("Math.max", "max").replace("v", "(%r)" % start)
     try:
-        first = eval(py, {"__builtins__": {}}, {"min": min, "max": max})  # tokens checked above
-    except Exception as err:  # noqa: BLE001 — a bad formula is the author's error
-        raise Bad(f"{p}.show: {err}")
+        first = fn(start)
+    except ZeroDivisionError:
+        raise Bad(f"{p}.show: divides by zero at the first value")
+    need(math.isfinite(first), p + ".show", "the first value is not a finite number")
     ident = f"s{len(SLIDERS) + 1}"
     SLIDERS.append((ident, js, readout))
     unit = s(v.get("unit"), p + ".unit", required=False, limit=20)
@@ -377,16 +434,30 @@ def load(path):
             import yaml
         except ImportError:
             sys.exit("report-build: YAML needs PyYAML; use /usr/bin/python3, or write the source as JSON")
-        return yaml.safe_load(text)
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as err:
+            raise ValueError(str(err).replace("\n", " "))
     return json.loads(text)
 
 
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         sys.exit(__doc__)
-    out = argv[argv.index("-o") + 1] if "-o" in argv else None
+    out = None
+    if "-o" in argv:
+        i = argv.index("-o")
+        if i + 1 >= len(argv):
+            sys.exit("report-build: -o needs a file name")
+        out = argv[i + 1]
     try:
-        page = build(load(argv[0]))
+        src = load(argv[0])
+    except OSError as err:
+        sys.exit(f"report-build: cannot read {argv[0]}: {err.strerror}")
+    except ValueError as err:  # JSON and YAML syntax errors (yaml.YAMLError is not a ValueError: see load)
+        sys.exit(f"report-build: {argv[0]} is not valid: {err}")
+    try:
+        page = build(src)
     except Bad as err:
         sys.exit(f"report-build: {argv[0]}: {err}")
     if out:
