@@ -3,14 +3,16 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 queue="$here/bin/report-queue"
-# The CDN can serve the old page for a short time after a deploy. Check the live page up to 6 times, 15 s apart,
+# The CDN can serve the old page for a short time after a deploy. Check the live page up to 6 times, 15 s apart
 # before the delivery stays pending for the retry timer.
+# Only after a deploy (this run's, or one recorded in deploy-confirmed): a probe for a lost receipt checks once.
 verify_live() {
-  local tries=0
+  local tries=0 max=${REPORTS_VERIFY_TRIES:-6} delay=${REPORTS_VERIFY_DELAY:-15}
+  case "$max$delay" in *[!0-9]*|'') max=6 delay=15 ;; esac
   until "$queue" verify-live "$1"; do
     tries=$((tries + 1))
-    [ "$tries" -ge "${REPORTS_VERIFY_TRIES:-6}" ] && return 1
-    sleep "${REPORTS_VERIFY_DELAY:-15}"
+    [ "$tries" -lt "$max" ] || return 1
+    sleep "$delay"
   done
 }
 case "${1:-}" in
@@ -83,7 +85,9 @@ exec 8>&-
 checkpoint_dir=$(dirname "$file")
 if [ -f "$checkpoint_dir/checkpoint.json" ]; then
   "$queue" verify-current "$id" "$dest/index.html"
-  if artifact_sha=$(verify_live "$id"); then
+  # A recorded deploy may still be reaching the CDN: wait for it. With no record, check once and redeploy.
+  probe_live() { if [ -f "$checkpoint_dir/deploy-confirmed" ]; then verify_live "$1"; else "$queue" verify-live "$1"; fi; }
+  if artifact_sha=$(probe_live "$id"); then
     :
   elif [ -f "$checkpoint_dir/deploy-confirmed" ]; then
     exit 1
