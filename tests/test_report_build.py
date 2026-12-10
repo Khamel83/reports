@@ -72,8 +72,15 @@ class Build(unittest.TestCase):
         src = copy.deepcopy(SRC)
         src["sections"][0]["blocks"][3]["slider"]["show"] = "calls - -01 * (2 - calls) / 004.0"
         page = rb.build(src)
-        self.assertIn("v=>v - (-1) * (2 - v) / 4", page)
+        self.assertIn("v=>v - (-1.0) * (2.0 - v) / 4.0", page)
         self.assertIn('id="s1-out">Saves <b>4.25</b>', page)  # 5 - (-1)*(2-5)/4 = 5 - 0.75
+
+    def test_small_and_huge_literals(self):
+        src = copy.deepcopy(SRC)
+        src["sections"][0]["blocks"][3]["slider"]["show"] = "calls * 0.0000025"
+        self.assertIn("v * 2.5e-06", rb.build(src))  # exact in the page, not rounded to 0
+        self.bad(lambda s: s["sections"][0]["blocks"][3]["slider"].update(show="min(calls, " + "9" * 400 + ")"),
+                 "sections[0].blocks[3].slider.show")
 
     def test_numbers_print_without_exponent_and_bad_state_is_named(self):
         self.assertEqual(rb.fmt(1234567), "1234567")
