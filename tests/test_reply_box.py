@@ -28,7 +28,14 @@ class ReplyBox(unittest.TestCase):
         self.assertIn('<button class="choice" name="choice" value="A">A</button>', page)
         self.assertIn('value="B &lt;x&gt;">B &lt;x&gt;</button>', page)
         self.assertLess(page.index(box.END), page.index("</main>"))
-        self.assertNotIn("<script", page)
+        self.assertEqual(page.count("<script"), 1)  # only the sign-in check (test below)
+
+    def test_box_checks_the_sign_in_before_send(self):
+        page = box.apply(PAGE, "demo", "a-page")
+        self.assertEqual(page.count("<script>"), 1)
+        self.assertIn('redirect:"manual"', page)
+        self.assertIn("reply-draft:", page)
+        self.assertEqual(box.apply(page, "demo", "a-page").count("<script>"), 1)
 
     def test_second_run_replaces_the_box(self):
         once = box.apply(PAGE, "infra", "pick-go")
