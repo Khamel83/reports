@@ -258,6 +258,14 @@ class PublishStylesheet(unittest.TestCase):
         verified = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=self.env)
         self.assertEqual(verified.returncode, 0, verified.stderr)
 
+
+    def test_invalid_artifact_url_does_not_block_delivery(self):
+        page = EXPLAINER.replace("<title>", '<meta name="report:artifact" content="https://[bad"><title>', 1)
+        result = self.publish(page, "bad-artifact")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with open(os.path.join(self.content, "index.html")) as handle:
+            self.assertNotIn('href="https://[bad"', handle.read())
+
     def test_a_page_that_already_links_the_stylesheet_keeps_one_link(self):
         html = EXPLAINER.replace(
             '<link rel="stylesheet" href="kit.css" data-ve-kit>',

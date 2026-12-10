@@ -77,8 +77,11 @@ def collect(root):
             summary = re.search(r'<meta name="report:summary" content="([^"]*)"', page)
             artifact = re.search(r'<meta name="report:artifact" content="([^"]*)"', page)
             artifact_url = html.unescape(artifact.group(1)).strip() if artifact else ""
-            parsed = urlsplit(artifact_url)
-            if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+            try:
+                parsed = urlsplit(artifact_url)
+                if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password:
+                    artifact_url = ""
+            except ValueError:
                 artifact_url = ""
             when = datetime.fromtimestamp(times.get(rel) or os.path.getmtime(path), PT)
             created = re.search(r'<meta name="report:delivery-created" content="([^"]*)"', page)
