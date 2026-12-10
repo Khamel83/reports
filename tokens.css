@@ -423,7 +423,7 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
 :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .bars>li.mute>b::before{background:var(--line)}
 /* Split: one bar cut into shares. <div class="split"><i style="--v:.6">Download</i><i style="--v:.4">Cut ads</i></div> */
 :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split{display:flex;gap:2px;border-radius:6px;overflow:hidden;min-height:44px}
-:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i{flex:var(--v,1) 1 0;font-style:normal;font-size:13px;font-weight:600;padding:12px 10px;color:var(--on-hero);background:oklch(.5 .13 calc(var(--h) + var(--n,0) * 52));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i{flex:var(--v,1) 1 0;font-style:normal;font-size:13px;font-weight:600;padding:12px 10px;color:#fff;background:oklch(.42 .12 calc(var(--h) + var(--n,0) * 52));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i:nth-child(2){--n:1} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i:nth-child(3){--n:2} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i:nth-child(4){--n:3} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .split>i:nth-child(5){--n:4}
 /* SVG charts: draw in currentColor and these classes; the world supplies the colours. */
 :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .chart svg{display:block;width:100%;max-width:760px;height:auto;overflow:visible;font:13px var(--font);color:var(--ink)}
@@ -445,7 +445,7 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
 
 @media (max-width:760px){:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero:has(.stats){display:flex} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero>.stats{order:2;margin-top:28px;align-self:stretch} :root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .hero:has(.stats)>.lede{margin-bottom:0}}
 @media (prefers-reduced-motion:reduce){:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])) .bars>li>b::before{transition:none}}
-@media print{:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])){--hero:#fff;--on-hero:#000;--hero-accent:#000;--bg:#fff;--bg-2:#fff}}
+@media print{:root:is(:has(meta[name="report:kind"]),:has(meta[name="report:world"])){--hero:#fff !important;--on-hero:#000 !important;--hero-accent:#000 !important;--bg:#fff !important;--bg-2:#fff !important}}
 /* Slug hue turn (generated). */
 :root:has(meta[name="report:ticket"][content$="0"]){--shift:0.77}
 :root:has(meta[name="report:ticket"][content$="1"]){--shift:0.37}
