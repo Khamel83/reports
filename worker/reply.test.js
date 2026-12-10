@@ -1,6 +1,7 @@
 // node --test worker/
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import worker, { buildReply, sign } from "./reply.js";
 
 const HOST = "reports.example";
@@ -217,4 +218,17 @@ test("retry after a lost receipt creates only one raw Drop item", async () => {
   const retry = await worker.fetch(post(fields), env);
   assert.equal(first.headers.get("Location"), retry.headers.get("Location"));
   assert.equal(raw.length, 1);
+});
+
+
+test("expired sign-in returns to the saved report draft", async () => {
+  const response = await worker.fetch(new Request(`https://${HOST}/_/reply`, {
+    headers: { "Cf-Access-Authenticated-User-Email": "owner" },
+  }), {});
+  const html = await response.text();
+  const script = html.match(/<script>(.*?)<\/script>/s)[1];
+  let destination = "";
+  const draft = JSON.stringify({path: "/infra/a2ui-check/", fields: {text: ["kept"]}});
+  runInNewContext(script, {sessionStorage: {getItem: () => draft}, location: {replace: (url) => { destination = url; }}, encodeURIComponent});
+  assert.equal(destination, "/_/reply?prepare=%2Finfra%2Fa2ui-check%2F");
 });
