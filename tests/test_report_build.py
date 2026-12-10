@@ -70,7 +70,7 @@ class Build(unittest.TestCase):
 
     def test_formula_page_and_build_agree(self):
         src = copy.deepcopy(SRC)
-        src["sections"][0]["blocks"][3]["slider"]["show"] = "calls - -1 * (2 - calls) / 4"
+        src["sections"][0]["blocks"][3]["slider"]["show"] = "calls - -01 * (2 - calls) / 004.0"
         page = rb.build(src)
         self.assertIn("v=>v - (-1) * (2 - v) / 4", page)
         self.assertIn('id="s1-out">Saves <b>4.25</b>', page)  # 5 - (-1)*(2-5)/4 = 5 - 0.75

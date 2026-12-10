@@ -266,7 +266,7 @@ def formula(text, name, p):
     def atom():
         tok = take()
         if re.fullmatch(r"\d+(?:\.\d+)?", tok):
-            return tok, (lambda v, x=float(tok): x)
+            return fmt(float(tok)), (lambda v, x=float(tok): x)  # normalised: "010" is 10 in both languages
         if tok == name:
             return "v", (lambda v: v)
         if tok in ("min", "max"):
