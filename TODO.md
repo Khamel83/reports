@@ -46,3 +46,4 @@
 - [x] R-42 Replies reach the originating session within seconds by push, without Factory: https://github.com/Khamel83/reports/issues/42 (after #37). Done: https://github.com/Khamel83/reports/pull/49
 - [x] R-43 Needs-you homepage: open decision cards at the top of `/` with age and link; `report:summary` required for new pages (owner, Dec 9, 2026, rethink step 2). Done: https://github.com/Khamel83/reports/pull/51
 - [x] R-44 Data-file builder: agents write a YAML/JSON report source with typed blocks; one builder renders it (kind picks the world); new reports only (owner, Dec 9, 2026, rethink step 3). Done: https://github.com/Khamel83/reports/pull/52
+- [ ] R-45 `bin/report-build` can make bed pages (emit `bed:status` meta) so the bed skill can use the builder (found Dec 10, 2026).
