@@ -116,6 +116,13 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== "/_/reply") return new Response("Not found", { status: 404 });
     if (request.method === "GET") {
+      // The reply route has its own access application, so a page sign-in is not enough. The reply box checks this
+      // route first (probe), and when the route asks for sign-in it visits signin once at top level; the gate signs
+      // in, then this sends the owner back to the report, where the box puts the saved answers back.
+      if (url.searchParams.has("probe")) return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
+      if (url.searchParams.has("signin")) {
+        return new Response(null, { status: 303, headers: { Location: backPath(url.searchParams.get("back")) + "#reply", "Cache-Control": "no-store" } });
+      }
       const sent = url.searchParams.get("sent");
       const sig = url.searchParams.get("sig") || "";
       if (!ID.test(sent || "") || !env.DROP_INTAKE_TOKEN || !same(sig, await sign(env.DROP_INTAKE_TOKEN, sent))) {

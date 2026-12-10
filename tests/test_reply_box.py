@@ -34,6 +34,8 @@ class ReplyBox(unittest.TestCase):
         page = box.apply(PAGE, "demo", "a-page")
         self.assertEqual(page.count("<script>"), 1)
         self.assertIn('redirect:"manual"', page)
+        self.assertIn('fetch("/_/reply?probe=1"', page)  # the reply route has its own sign-in
+        self.assertIn('/_/reply?signin=1&back=', page)
         self.assertIn('r.type!=="opaqueredirect"', page)  # only a sign-in redirect reloads
         self.assertIn("reply-draft:", page)
         self.assertEqual(box.apply(page, "demo", "a-page").count("<script>"), 1)
