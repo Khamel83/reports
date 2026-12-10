@@ -46,3 +46,8 @@ Owner decision, Dec 9, 2026: vary report palettes and layouts by subject. Use ch
 Owner decisions, Dec 9, 2026, 10:53 PM PT: individualize every report (existing ones too, words unchanged); allow
 per-report inline scripts for charts, sliders and players; each report keeps one fixed look, and the homepage changes its world every day (10:57 PM PT). Implemented as worlds in
 `tokens.css` (DESIGN.md "Worlds").
+
+Owner decisions, Dec 9, 2026, 11:25 PM PT (given in chat, because the reply box lost his reply; see #37), on
+https://reports.khamel.com/reports/rethink/: agents write reports as data files rendered by one builder; replies reach
+the writing session by forge pulling over an outgoing connection (no tunnel); finished reports leave the homepage 14
+days after done (archived, same link, still searchable; open decisions never move).
