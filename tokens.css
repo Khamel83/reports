@@ -195,3 +195,6 @@ main.reading>:not(.reading-header,section){margin-inline:var(--reading-gutter)}
   main.reading>.reading-header{padding-block:48px 24px}
   main.reading>section{padding-block:24px}
 }
+
+/* A separate Access application protects replies. Complete its top-level GET before entering text. */
+body:has(#reply-ready) .answer, body:has(#reply-ready) #reply-form { display: none; }

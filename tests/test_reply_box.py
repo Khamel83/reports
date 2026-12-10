@@ -21,6 +21,8 @@ class ReplyBox(unittest.TestCase):
     def test_box_has_page_fields_and_choices(self):
         page = box.apply(PAGE, "infra", "pick-go")
         self.assertEqual(page.count(box.START), 1)
+        self.assertIn('href="/_/reply?prepare=%2Finfra%2Fpick-go%2F"', page)
+        self.assertIn('id="reply-ready"', page)
         self.assertIn('<input type="hidden" name="repo" value="infra">', page)
         self.assertIn('<input type="hidden" name="slug" value="pick-go">', page)
         self.assertIn('<input type="hidden" name="ticket" value="DO-7">', page)

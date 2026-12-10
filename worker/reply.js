@@ -69,7 +69,8 @@ export function buildReply(form, { host, sender, now, id }) {
     value.answers = answers;
   }
   if (!value.choice && !value.text) return { error: "The reply is empty. Write an answer or press a choice." };
-  value.sent_at = now;
+  const suppliedTime = get("sent_at");
+  value.sent_at = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(suppliedTime) ? suppliedTime : now;
   value.sender = sender;
   return { value };
 }
@@ -97,15 +98,43 @@ function escape(text) {
   return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-function page(status, heading, detail, back, kept) {
+function page(status, heading, detail, back, kept, clearDraft = false) {
   const link = back ? `<p><a class="btn" href="${escape(back)}">Back to the report</a></p>` : "";
   const copy = kept ? `<p class="note">Your text, so that you can copy it:</p><pre>${escape(kept)}</pre>` : "";
   const body = `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(heading)}</title>` +
     `<link rel="stylesheet" href="/_/tokens.css"></head><body><main><header class="hero">` +
     `<p class="kicker">reports · reply</p><h1>${escape(heading)}</h1><p class="lede">${escape(detail)}</p></header>` +
-    `<section>${copy}${link}</section></main></body></html>`;
+    `<section>${copy}${link}</section></main>${clearDraft ? `<script>try{sessionStorage.removeItem("reports.reply.draft.v1")}catch(e){}</script>` : ""}</body></html>`;
   return new Response(body, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+const DRAFT_KEY = "reports.reply.draft.v1";
+
+// This page is inside the reply Access application. Never reveal input fields on the static report.
+async function preparePage(request, url, path) {
+  const headers = new Headers();
+  const cookie = request.headers.get("Cookie");
+  if (cookie) headers.set("Cookie", cookie);
+  const source = await fetch(new Request(new URL(path, url.origin), { headers, redirect: "manual" }));
+  if (!source.ok || !(source.headers.get("Content-Type") || "").includes("text/html")) {
+    return page(502, "Cannot open reply", "The report could not be opened. Return to the report and try again.", path);
+  }
+  const body = await source.text();
+  if (!body.includes('id="reply-ready"') || !body.includes('id="reply-form"') || !/<\/head>/i.test(body) || !/<\/body>/i.test(body)) {
+    return page(502, "Cannot open reply", "The report has no reply form. Return to the report and try again.", path);
+  }
+  const safePath = JSON.stringify(path);
+  const script = `<script>(()=>{const key=${JSON.stringify(DRAFT_KEY)},path=${safePath};try{const f=document.getElementById("reply-form");const d=JSON.parse(sessionStorage.getItem(key)||"null");const initial=(d&&d.path===path&&d.fields.sent_at&&d.fields.sent_at[0])||new Date().toISOString();const time=document.createElement("input");time.type="hidden";time.name="sent_at";time.value=initial;f.append(time);const operation=document.createElement("input");operation.type="hidden";operation.name="operation_id";operation.value=(d&&d.path===path&&d.fields.operation_id&&d.fields.operation_id[0])||crypto.randomUUID();f.append(operation);if(d&&d.path===path){if(d.fields.choice&&d.fields.choice[0]){const h=document.createElement("input");h.type="hidden";h.name="choice";h.value=d.fields.choice[0];h.id="restored-choice";f.append(h)}for(const el of f.elements){if(!el.name)continue;const values=d.fields[el.name]||[];if(el.type==="radio"||el.type==="checkbox")el.checked=values.includes(el.value);else if(el.type!=="hidden"&&el.type!=="submit"&&values.length)el.value=values[0];}}sessionStorage.setItem(key,JSON.stringify(d||{path,fields:{}}));f.addEventListener("submit",e=>{const prior=document.getElementById("restored-choice");if(prior&&e.submitter&&e.submitter.name==="choice")prior.remove();const fields={};for(const [k,v] of new FormData(f,e.submitter)){if(typeof v==="string")(fields[k]??=[]).push(v)}sessionStorage.setItem(key,JSON.stringify({path,fields}));});document.documentElement.classList.add("reply-draft-ready");}catch(e){document.getElementById("draft-unavailable").hidden=false;}})()</script>`;
+  const style = `<base href="${escape(new URL(path, url.origin).href)}"><style>body:has(#reply-ready) .answer,body:has(#reply-ready) #reply-form{display:none}html.reply-draft-ready body:has(#reply-ready) .answer,html.reply-draft-ready body:has(#reply-ready) #reply-form{display:block}.reply-prepare{display:none}</style>`;
+  const notice = '<p id="draft-unavailable" hidden>Draft recovery is unavailable in this browser. Enable site storage and reload before you reply.</p><noscript>Enable JavaScript to keep a draft if sign-in expires.</noscript>';
+  const rendered = body.replace(/<\/head>/i, `${style}</head>`).replace('id="reply-ready">', `id="reply-ready">${notice}`).replace(/<\/body>/i, `${script}</body>`);
+  return new Response(rendered, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+function recoveryPage() {
+  const script = `<script>(()=>{try{const d=JSON.parse(sessionStorage.getItem(${JSON.stringify(DRAFT_KEY)})||"null");if(d&&new RegExp("^/[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9-]*/$").test(d.path))location.replace("/_/reply?prepare="+encodeURIComponent(d.path));}catch(e){}})()</script>`;
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Restore reply</title></head><body><main><h1>Restore reply</h1><p>Return to the report if there is no saved draft in this tab.</p>${script}</main></body></html>`, {status: 400, headers: {"Content-Type":"text/html; charset=utf-8", "Cache-Control":"no-store"}});
 }
 
 function backPath(value) {
@@ -117,7 +146,15 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== "/_/reply") return new Response("Not found", { status: 404 });
     if (request.method === "GET") {
+      const prepare = url.searchParams.get("prepare");
+      if (prepare !== null) {
+        if (!request.headers.get("Cf-Access-Authenticated-User-Email") || prepare === "/" || backPath(prepare) !== prepare) {
+          return page(400, "Cannot prepare reply", "Open the reply link from a report.", "/");
+        }
+        return preparePage(request, url, prepare);
+      }
       const sent = url.searchParams.get("sent");
+      if (!sent) return recoveryPage();
       const sig = url.searchParams.get("sig") || "";
       if (!ID.test(sent || "") || !env.DROP_INTAKE_TOKEN || !same(sig, await sign(env.DROP_INTAKE_TOKEN, sent))) {
         return page(400, "No reply here", "Use the reply box at the end of a report.", "/");
@@ -125,7 +162,7 @@ export default {
       const who = request.headers.get("Cf-Access-Authenticated-User-Email");
       return page(200, "Reply sent", `The inbox saved it as ${sent}. The session of this page reads it (bin/report-replies), and Factory gets it on its next inbox pass (about 5 minutes). The same choice and text sent again count once.` +
         (who ? ` Signed in as ${who}.` : ""),
-        backPath(url.searchParams.get("back")));
+        backPath(url.searchParams.get("back")), "", true);
     }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     // Access is the gate. These checks only make sure it is there: no Access identity or a form from another
@@ -152,11 +189,13 @@ export default {
     const text = String(form.get("text") ?? "");
     if (built.error) return page(400, "Not sent", built.error, "/", text);
     const reply = built.value;
+    const operation = String(form.get("operation_id") || "");
+    const intakeKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(operation) ? operation : crypto.randomUUID();
     reply.reply_id = await replyId(reply.repo, reply.slug, reply.choice, reply.text);
     const back = `/${reply.repo}/${reply.slug}/`;
 
     if (!env.DROP_INTAKE_TOKEN) {  // no secret: the box is paused (bin/reply-deploy); never call the inbox without it
-      return page(503, "Not confirmed", "The reply box is paused. Your text is below; send it later.", back, text);
+      return page(503, "Not confirmed", "The reply box is paused. Your text is below; send it later.", back, reply.text);
     }
     let receipt = null;
     try {
@@ -167,6 +206,7 @@ export default {
           "Content-Type": "application/json",
           "X-Drop-Kind": "json",
           "X-Drop-Client": "reports",
+          "Idempotency-Key": intakeKey,
           "X-Filename": `reply-${reply.repo}-${reply.slug}.json`,
         },
         body: JSON.stringify(reply),
@@ -179,7 +219,7 @@ export default {
       console.log(JSON.stringify({ message: "reply_not_saved", error: String(error && error.message || error) }));
     }
     if (!receipt) {
-      return page(502, "Not confirmed", "The inbox did not confirm the reply. Send it again: the same reply counts once.", back, text);
+      return page(502, "Not confirmed", "The inbox did not confirm the reply. Send it again: the same reply counts once.", back, reply.text);
     }
     const sig = await sign(env.DROP_INTAKE_TOKEN, receipt);
     const next = `/_/reply?sent=${encodeURIComponent(receipt)}&sig=${sig}&back=${encodeURIComponent(back)}`;

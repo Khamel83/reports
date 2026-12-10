@@ -91,6 +91,11 @@ next morning report.
 
 ## Reply
 
+Before text entry, the reply link opens the protected reply route with a top-level GET. After Access signs in the owner,
+the Worker displays the same report and its reply fields inside that protected route. The browser saves a draft in the
+current tab before submission. If Access asks for sign-in again, the recovery page returns to that report and restores
+the draft. The signed receipt clears the draft. The form requires JavaScript and session storage.
+
 Every report page ends with a reply box (the dashboard pages, `/` and `/_/`, have none): a text field, one button for each answer in
 `<meta name="report:choices" content="A|B">` (optional, at most 6), and **Send**. It is a plain form with no
 script. Each decision card (`.card.ask`) gets its own answer: one pick for each choice in its `data-choices` and a note

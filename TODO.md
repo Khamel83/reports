@@ -4,6 +4,8 @@
 
 ## Open
 
+- [ ] R-11 Restore first-visit reply delivery and verify the owner-only live flow: https://github.com/Khamel83/reports/issues/37.
+
 - [ ] R-1 Factory calls `bin/report-from-task` automatically at the end of a task (today a session runs it by hand).
 - [ ] R-2 Agents on Homelab and OCI can publish a report or plan directly (the `report` skill is on the Mac only).
 - [ ] R-3 Pages from the visual-explainer plugin publish in this design (they do not link `/_/tokens.css`, so

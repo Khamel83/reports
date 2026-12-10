@@ -175,3 +175,46 @@ test("an answer alone is a reply", () => {
   assert.equal(error, undefined);
   assert.equal(value.text, "Decisions:\n- Republish?: In place");
 });
+
+test("cold sign-in prepares the same report before any form is shown", async () => {
+  const { env } = inbox({ ok: true, drop_id: "abc" });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('<html><head></head><body><section id="reply-ready"><form id="reply-form"></form></section></body></html>', {headers: {"Content-Type": "text/html"}});
+  try {
+    const request = new Request(`https://${HOST}/_/reply?prepare=%2Finfra%2Fa2ui-check%2F`, {
+      headers: { "Cf-Access-Authenticated-User-Email": "owner" },
+    });
+    const response = await worker.fetch(request, env);
+    assert.equal(response.status, 200);
+    const body = await response.text();
+    assert.match(body, /reply-form/);
+    assert.match(body, /sessionStorage/);
+    const hostile = await worker.fetch(new Request(`https://${HOST}/_/reply?prepare=https%3A%2F%2Fevil.example%2F`, {
+      headers: { "Cf-Access-Authenticated-User-Email": "owner" },
+    }), env);
+    assert.equal(hostile.status, 400);
+    const unsigned = await worker.fetch(new Request(`https://${HOST}/_/reply?prepare=%2Finfra%2Fx%2F`), env);
+    assert.equal(unsigned.status, 400);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("retry after a lost receipt creates only one raw Drop item", async () => {
+  const raw = [], byKey = new Map();
+  const env = { DROP_INTAKE_TOKEN: "intake-test", DROP: { fetch: async (_url, init) => {
+    const key = init.headers["Idempotency-Key"];
+    assert.ok(key);
+    if (byKey.has(key)) {
+      assert.equal(init.body, byKey.get(key).body);
+      return Response.json({ ok: true, drop_id: byKey.get(key).dropId });
+    }
+    const dropId = `drop-${raw.length + 1}`;
+    const item = { dropId, body: init.body };
+    raw.push(item); byKey.set(key, item);
+    return Response.json({ ok: true, drop_id: dropId });
+  } } };
+  const fields = { ...page, text: "Lost receipt", sent_at: "2026-12-10T01:00:00.000Z", operation_id: "d9a78815-4e4b-4d74-b9da-289b86589a63" };
+  const first = await worker.fetch(post(fields), env);
+  const retry = await worker.fetch(post(fields), env);
+  assert.equal(first.headers.get("Location"), retry.headers.get("Location"));
+  assert.equal(raw.length, 1);
+});
