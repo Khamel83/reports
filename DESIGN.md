@@ -1,9 +1,10 @@
 # Design
 
-Dark first: the owner reads in dark mode. Deep navy page, one cobalt hero band, a coral colour only for
-"this needs you". Heavy condensed capitals for `h1`, `h2` and big numbers; plain sans for text. Full-width bands,
-one 1180 px column, text lines held to 70 characters. Light mode and print follow the system.
-Everything comes from `tokens.css`: add no colours, fonts, scripts, images or inline styles.
+Choose the page from the reader’s question. A short handoff opens with the answer on a quiet neutral sheet. A research report can use warm paper, serif headings and annotated evidence. A decision with measurable tradeoffs can lead with a comparison the reader can change. Use the examples as starting points. Choose a palette and composition that suit the subject. Keep dates, units, links and reply controls easy to find.
+
+Use the shared stylesheet. An author can add a scoped report palette, a labeled inline chart, native audio or video controls for actual media, or a small local script for an editable scenario. Show measured values separately from assumptions. Label units, give charts a readable text equivalent, and keep a useful result when a script is unavailable. Never autoplay sound. Give each control a keyboard-accessible label.
+
+The default author template uses the brief layout. Set `data-layout="comparison"` or `data-layout="fieldnotes"` on `main.reading` for the other examples. Existing banded pages can still use the following components.
 
 Choose the layout that fits the content. A short handoff can use plain prose and a list. For other content,
 counts can use `.stat`, parallel items can use `.grid`, and owner decisions can use `.card.ask`.

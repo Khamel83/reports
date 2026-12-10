@@ -78,3 +78,5 @@ Open work is in `TODO.md`.
 The combined morning analysis change merged; the earlier proposal was closed as superseded. A source merge does not by itself prove a scheduled report ran.
 
 GitHub readback November 25: [#15](https://github.com/Khamel83/reports/pull/15): closed; [#16](https://github.com/Khamel83/reports/pull/16): merged. Recheck before action.
+
+Shared design revision: brief, research and interactive decision templates checked at 390 and 1440 px. The next release check is the reviewed merge, then shared stylesheet publication. Preview receipt 80544ef3b5be4e44b1ac2c26e472ce91.
