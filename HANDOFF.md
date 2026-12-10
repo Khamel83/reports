@@ -1,13 +1,16 @@
 # Handoff
 
-## Bed night 2026-12-10 (started Dec 9, 11:47 PM PT)
+## Bed night 2026-12-10 (Dec 9, 11:47 PM to Dec 10, about 12:30 AM PT)
 
-Goal: replies work (sign-in fix #47, push #49 + infra #3176), then the needs-you homepage (R-43) and the data-file
-builder (R-44). Report: https://reports.khamel.com/reports/bed-2026-12-10/.
-Recheck: `gh pr list -R Khamel83/reports`, `systemctl --user status report-push.service`,
-`journalctl --user -u report-push -n 20`.
-
-Checkpoint: Nov 25, 2026, 5:54 AM PT. Host and deploy path are in `INFRA.md`; the credential name and location are in Infra's private records.
+Done and live: sign-in check before Send (#47; Worker version c821f1f0 deployed, every page has the new box);
+reply push (#49 + Infra #3176): `report-push.service` on forge polls the inbox every 5 s and types each reply into
+the pane recorded at publish (`~/.local/state/report-origins.jsonl`); a test delivery to pane wD:p1 arrived.
+Needs-you homepage (#51, live: 25 pages). Report builder (#52) and skill text (Infra #3177).
+Not verified: a real owner reply through the push (owner tests in the morning); the reply Worker's new page text
+(the verifier token is not allowed on `/_/reply`).
+Recheck: `systemctl --user status report-push.service`, `journalctl --user -u report-push -n 20`,
+`tail -3 ~/.local/state/report-origins.jsonl`. Way back for the push: `systemctl --user disable --now report-push.service`
+(replies then wait in the inbox for `bin/report-replies`).
 
 ## Done and live
 
