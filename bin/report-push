@@ -48,8 +48,10 @@ def origins():
 
 
 def message(r):
-    choice = f" (button: {r['choice']})" if r.get("choice") else ""
-    text = " ".join((r.get("text") or "(no text)").split())  # one line: a newline could submit the prompt early
+    choice = "".join(c for c in str(r.get("choice") or "") if c.isprintable())[:80]
+    choice = f" (button: {choice})" if choice else ""
+    # One printable line: a newline could submit the prompt early, and a control key (ESC, Ctrl-C) could act in the pane.
+    text = " ".join("".join(c if c.isprintable() else " " for c in (r.get("text") or "(no text)")).split())[:2000]
     return (f"Omar replied on {r.get('page_url', r.get('repo', '?') + '/' + r.get('slug', '?'))}{choice}: {text} "
             f"(all replies to this page: bin/report-replies {r.get('repo')} {r.get('slug')})")
 

@@ -69,6 +69,12 @@ class ReportPush(unittest.TestCase):
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)  # sent once
 
+    def test_message_is_one_printable_line(self):
+        msg = self.push.message({"repo": "a", "slug": "b", "text": "yes\x1b[2J\x03\nno " + "x" * 5000, "choice": "Go\x04"})
+        self.assertTrue(msg.isprintable())
+        self.assertIn("yes [2J no", msg)
+        self.assertLess(len(msg), 2300)
+
     def test_gone_pane_is_retried_then_left_in_the_inbox(self):
         self.origin("a", "b", "gone")
         self.inbox.add("a", "b", "hi")
