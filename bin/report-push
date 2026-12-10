@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""report-push [--once]  — push each new owner reply to the session that wrote the page, within seconds.
+
+Every POLL seconds this reads new inbox items with the same cursor read as bin/report-replies (its own cursor
+file, so the two never move each other's cursor). For each new reply it finds the pane that last published
+that page (publish.sh appends {"repo","slug","pane"} to ORIGINS from HERDR_PANE_ID) and runs
+`herdr agent prompt <pane> <text>`. A pane that is gone or busy is tried again on each poll for RETRY seconds;
+after that the reply stays in the inbox, and the session reads it with bin/report-replies.
+The first run marks the inbox as read without pushing, so old replies are never sent again.
+Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
+the tailnet; no paid provider. Plus one content read per new reply.
+env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr)
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+_loader = importlib.machinery.SourceFileLoader("report_replies", str(HERE / "report-replies"))
+replies = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_replies", _loader))
+_loader.exec_module(replies)
+
+STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
+ORIGINS = STATE_DIR / "report-origins.jsonl"
+STATE = STATE_DIR / "report-push.json"
+POLL = float(os.environ.get("REPORT_PUSH_POLL", "5"))
+RETRY = float(os.environ.get("REPORT_PUSH_RETRY", "600"))
+
+
+def origins():
+    """repo/slug -> pane of the last publish of that page."""
+    out = {}
+    try:
+        for line in ORIGINS.read_text().splitlines():
+            try:
+                row = json.loads(line)
+                out[(row["repo"], row["slug"])] = row["pane"]
+            except (ValueError, KeyError, TypeError):
+                continue
+    except OSError:
+        pass
+    return out
+
+
+def message(r):
+    choice = f" (button: {r['choice']})" if r.get("choice") else ""
+    text = " ".join((r.get("text") or "(no text)").split())  # one line: a newline could submit the prompt early
+    return (f"Omar replied on {r.get('page_url', r.get('repo', '?') + '/' + r.get('slug', '?'))}{choice}: {text} "
+            f"(all replies to this page: bin/report-replies {r.get('repo')} {r.get('slug')})")
+
+
+def deliver(pane, text):
+    herdr = os.environ.get("HERDR_BIN", "herdr")
+    try:
+        done = subprocess.run([herdr, "agent", "prompt", pane, text], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return False, str(err)
+    return done.returncode == 0, (done.stderr or done.stdout).strip()[:200]
+
+
+def load():
+    try:
+        state = json.loads(STATE.read_text())
+        if isinstance(state.get("cursor"), int):
+            state.setdefault("replies", [])
+            state.setdefault("pending", [])
+            return state
+    except (OSError, ValueError, AttributeError):
+        pass
+    return None
+
+
+def save(state):
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = STATE.with_name(STATE.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(state))
+    os.replace(tmp, STATE)
+
+
+def step(base, state, now):
+    """One poll: read new replies, then try every pending one. Returns the pushes made."""
+    before, failed = len(state["replies"]), None
+    try:
+        replies.sync(base, state)
+    except (OSError, ValueError, KeyError, TypeError) as err:  # replies read before the error still go out
+        failed = err
+    for r in state["replies"][before:]:
+        state["pending"].append({"reply": r, "since": now})
+    state["replies"] = state["replies"][-200:]  # only the duplicate check needs these
+    pushed, keep, where = [], [], origins()
+    for item in state["pending"]:
+        r = item["reply"]
+        pane = where.get((r.get("repo"), r.get("slug")))
+        ok, why = deliver(pane, message(r)) if pane else (False, "no pane recorded for this page")
+        if ok:
+            pushed.append((pane, r.get("drop_id")))
+            print(f"pushed {r.get('drop_id')} to {pane}", flush=True)
+        elif now - item["since"] < RETRY and pane:
+            keep.append(item)
+        else:
+            print(f"left in inbox {r.get('drop_id')}: {why}", flush=True)
+    state["pending"] = keep
+    if failed:
+        raise failed
+    return pushed
+
+
+def main(argv):
+    base = os.environ.get("REPORTS_DROP_API", "").rstrip("/")
+    if not base:
+        sys.exit("set REPORTS_DROP_API (the `report` skill has the value)")
+    state = load()
+    if state is None:  # first run: start at the end of the inbox
+        state = {"cursor": 0, "replies": [], "pending": []}
+        replies.sync(base, state)
+        state["replies"] = state["replies"][-200:]
+        save(state)
+        print(f"started at inbox cursor {state['cursor']}", flush=True)
+    while True:
+        try:
+            step(base, state, time.time())
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            print(f"poll failed ({err}); next poll in {POLL:g} s", flush=True)
+        save(state)
+        if "--once" in argv:
+            return
+        time.sleep(POLL)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
