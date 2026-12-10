@@ -41,5 +41,5 @@
 
 
 - [ ] R-40 Release and verify the shared editorial report layouts and interactive comparison starter.
-- [ ] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px.
+- [ ] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px. Implementation merged in https://github.com/Khamel83/reports/pull/41; open: publish, then check one report per kind at both widths.
 - [ ] R-42 Replies reach the originating session within seconds by push, without Factory: https://github.com/Khamel83/reports/issues/42 (after #37).
