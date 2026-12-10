@@ -51,3 +51,8 @@ Owner decisions, Dec 9, 2026, 11:25 PM PT (given in chat, because the reply box 
 https://reports.khamel.com/reports/rethink/: agents write reports as data files rendered by one builder; replies reach
 the writing session by forge pulling over an outgoing connection (no tunnel); finished reports leave the homepage 14
 days after done (archived, same link, still searchable; open decisions never move).
+
+Owner decisions, Dec 9, 2026, 11:47 PM PT (bed night 2026-12-10): tonight finish the reply fixes (#47 sign-in, #49
+push), then rethink step 2 (needs-you homepage, summary required) and step 3 (data-file builder for new reports; old
+pages untouched). Keep the daily homepage look. Test the push in parts tonight; the owner's first reply in the morning is
+the live test. Simple push shape (11:35 PM PT): forge polls the inbox every 5 s and types the reply into the writing pane.

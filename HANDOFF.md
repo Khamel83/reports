@@ -1,5 +1,12 @@
 # Handoff
 
+## Bed night 2026-12-10 (started Dec 9, 11:47 PM PT)
+
+Goal: replies work (sign-in fix #47, push #49 + infra #3176), then the needs-you homepage (R-43) and the data-file
+builder (R-44). Report: https://reports.khamel.com/reports/bed-2026-12-10/.
+Recheck: `gh pr list -R Khamel83/reports`, `systemctl --user status report-push.service`,
+`journalctl --user -u report-push -n 20`.
+
 Checkpoint: Nov 25, 2026, 5:54 AM PT. Host and deploy path are in `INFRA.md`; the credential name and location are in Infra's private records.
 
 ## Done and live
