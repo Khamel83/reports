@@ -65,13 +65,21 @@ class Build(unittest.TestCase):
 
     def test_unreadable_ask_warns(self):
         import contextlib, io
-        self.put("alpha", "bed-2026-11-25", page() + '<div class="card ask" id="x"><h3>Hidden</h3></div>')
+        self.put("alpha", "bed-2026-11-25", page() + '<div class="card ask" id="x">Hidden</div>')
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             rows = rm.collect(self.root, "2026-11-25")
         self.assertEqual(rows[0]["asks"], [])
         self.assertIn("do not match the bed markup", err.getvalue())
         self.assertIn("Not counted: 1 ask cards or numbers in alpha", rm.render(rows, "2026-11-25"))
+
+    def test_template_ask_card_with_data_choices_is_counted(self):
+        self.put("alpha", "bed-2026-11-25", page() +
+                 '<div class="card ask" data-choices="Yes|No"><h3>Choose a plan</h3><p>Why</p></div>')
+        rows = rm.collect(self.root, "2026-11-25")
+        self.assertEqual(rows[0]["asks"], ["Choose a plan"])
+        self.assertEqual(rows[0]["unread"], 0)
+        self.assertNotIn("Not counted", rm.render(rows, "2026-11-25"))
 
     def test_meta_in_any_attribute_order(self):
         self.put("alpha", "bed-2026-11-25", "<meta content='bed' name='report:kind'>"

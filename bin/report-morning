@@ -92,11 +92,13 @@ def collect(root, date, skipped=None):
             title = re.search(r"<title>(.*?)</title>", page, re.S)
             lede = re.search(r'<p class="lede">(.*?)</p>', page, re.S)
             status = meta(page, "bed:status")
-            asks = [text(h) for h in re.findall(r'<div class="card ask">\s*<h3>(.*?)</h3>', page, re.S)]
+            ask_card = r'<div\b(?=[^>]*\bclass=["\'](?:[^"\']*\s)?card ask(?:\s[^"\']*)?["\'])[^>]*>'
+            stat = r'<div\b(?=[^>]*\bclass=["\'](?:[^"\']*\s)?stat(?:\s[^"\']*)?["\'])[^>]*>'
+            asks = [text(h) for h in re.findall(ask_card + r'\s*<h3>(.*?)</h3>', page, re.S)]
             stats = [(text(b), text(label)) for b, label in
-                     re.findall(r'<div class="stat"><b>(.*?)</b>(.*?)</div>', page, re.S)]
-            unread = (len(re.findall(r'class="card ask', page)) - len(asks)
-                      + len(re.findall(r'class="stat"', page)) - len(stats))
+                     re.findall(stat + r'<b>(.*?)</b>(.*?)</div>', page, re.S)]
+            unread = (len(re.findall(ask_card, page, re.S)) - len(asks)
+                      + len(re.findall(stat, page, re.S)) - len(stats))
             if unread:
                 print(f"warning: {rel}: {unread} ask card(s) or stat(s) do not match the bed markup", file=sys.stderr)
             rows.append(dict(
