@@ -5,8 +5,8 @@ report now runs on forge (`bed-morning.timer`, 5:00 AM PT; Infra #3274, timer li
 Infra host-step #3275. Other Mac jobs: sorted on Infra #3018 (comment Dec 14); live list asked in host-step #3276.
 First forge run: Dec 14, 5:00 to 5:02 AM PT, exit 0, published https://reports.khamel.com/morning/ (4 bed pages; it
 showed "0 things need you" because main cannot read the new cards until #69 merges). Infra #3274 merged.
-R-52 weekly card score: https://github.com/Khamel83/reports/pull/71 (reopened 5:16 AM PT after review fixes) plus
-Infra #3278 (log line). Recheck: `journalctl --user -u bed-morning -n 30`, then open https://reports.khamel.com/morning/.
+#69 (ledger), #71 (weekly card score) and Infra #3278 merged and deployed 5:25 to 5:27 AM PT. Morning page rebuilt
+5:30 AM PT: "3 things need you" and the W51 card score. Recheck: `journalctl --user -u bed-morning -n 30`, then open https://reports.khamel.com/morning/.
 
 ## Shared loop plan 2026-12-13 (11:53 PM PT; answered 11:55 PM PT)
 Published https://reports.khamel.com/reports/plan-shared-loop/. Omar answered all three (CONTEXT.md, REPORTS-E8DQ):
