@@ -32,6 +32,16 @@ class NeedsYou(unittest.TestCase):
     def paths(self, rows):
         return [r["path"] for r in index.needs_you(rows, NOW)]
 
+    def test_card_alone_briefs_show_about_and_recommendation(self):
+        card = ('<div class="card ask" data-choices="Keep it|Drop it"><h3>Keep the demo widget?</h3><dl class="brief">'
+                '<dt>About</dt><dd data-f="about">The demo widget &amp; its page.</dd><dt>Recommended</dt>'
+                '<dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
+        b = index.briefs(card)
+        self.assertEqual(b, [dict(q="Keep the demo widget?", about="The demo widget & its page.", rec="Keep it. Costs nothing.")])
+        out = index.ask_text(dict(asks=["Keep the demo widget?"], briefs=b))
+        self.assertIn("<b>Keep the demo widget?</b> The demo widget &amp; its page. <i>Recommended: Keep it. Costs nothing.</i>", out)
+        self.assertEqual(index.ask_text(dict(asks=["Old?"], briefs=[])), "<p>Old?</p>")
+
     def test_open_asks_show_and_old_or_askless_pages_do_not(self):
         rows = [row("/a/new/"), row("/a/none/", asks=()), row("/a/old/", days=20)]
         self.assertEqual(self.paths(rows), ["/a/new/"])

@@ -98,17 +98,41 @@ def b_verdict(v, p):
 
 
 def b_decision(v, p):
+    """One decision, answerable from the card alone (bin/report-check has the rule; owner, Dec 13, 2026)."""
     v = obj(v, p)
     q = s(v.get("question"), p + ".question", limit=200)
-    choices = [s(c, f"{p}.choices[{i}]", limit=80) for i, c in enumerate(lst(v.get("choices"), p + ".choices", 2, 6))]
-    need(all("|" not in c for c in choices), p + ".choices", 'must not contain "|"')
-    rec = s(v.get("recommended"), p + ".recommended", required=False, limit=80)
-    need(not rec or rec in choices, p + ".recommended", "must be one of the choices")
-    ordered = ([rec] if rec else []) + [c for c in choices if c != rec]
-    why = s(v.get("why"), p + ".why", required=False)
-    lead = f"<strong>Recommended: {html.escape(rec)}.</strong> " if rec else ""
+    need(len(q.split()) >= 4, p + ".question", "must be the full question, with what it is about (4 or more words)")
+    raw = lst(v.get("choices"), p + ".choices", 2, 6)
+    choices = []
+    for i, c in enumerate(raw):
+        cp = f"{p}.choices[{i}]"
+        need(isinstance(c, dict), cp, "must be a mapping {label, result}: say what happens after this choice")
+        label = s(c.get("label"), cp + ".label", limit=80)
+        need("|" not in label, cp + ".label", 'must not contain "|"')
+        choices.append((label, fact(c.get("result"), cp + ".result")))
+    labels = [c[0] for c in choices]
+    rec = s(v.get("recommended"), p + ".recommended", limit=80)
+    need(rec in labels, p + ".recommended", "must be one of the choice labels")
+    rows = [("About", "about", fact(v.get("about"), p + ".about")),
+            ("Why now", "now", fact(v.get("why_now"), p + ".why_now"))]
+    rows += [(label, "choice", result) for label, result in choices if label == rec]
+    rows += [(label, "choice", result) for label, result in choices if label != rec]
+    why = fact(v.get("why"), p + ".why")
+    rows.append(("Recommended", "recommend", f"<b>{html.escape(rec)}.</b> {why}"))
+    rows.append(("No answer", "none", fact(v.get("if_no_answer"), p + ".if_no_answer")))
+    rows.append(("Undo", "undo", fact(v.get("undo"), p + ".undo")))
+    ordered = [rec] + [c for c in labels if c != rec]
+    dl = "".join(f'<dt>{html.escape(dt)}</dt><dd data-f="{f}">{dd}</dd>' for dt, f, dd in rows)
     return (f'<div class="card ask" data-choices="{html.escape("|".join(ordered))}"><h3>{html.escape(q)}</h3>'
-            f'<p>{lead}{inline(why)}</p></div>')
+            f'<dl class="brief">{dl}</dl></div>')
+
+
+def fact(value, path):
+    """A decision field: real text, not a placeholder."""
+    text = s(value, path, limit=600)
+    need(len(text.split()) >= 3 and not re.fullmatch(r"(unknown|tbd|n/?a|none|-+|\?+)\W*", text, re.I), path,
+         "says too little: give the fact (3 or more words; not unknown, tbd or n/a)")
+    return inline(text)
 
 
 def b_cards(v, p):

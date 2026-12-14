@@ -56,3 +56,10 @@ Owner decisions, Dec 9, 2026, 11:47 PM PT (bed night 2026-12-10): tonight finish
 push), then rethink step 2 (needs-you homepage, summary required) and step 3 (data-file builder for new reports; old
 pages untouched). Keep the daily homepage look. Test the push in parts tonight; the owner's first reply in the morning is
 the live test. Simple push shape (11:35 PM PT): forge polls the inbox every 5 s and types the reply into the writing pane.
+
+Owner decisions, Dec 13, 2026, 11:22 PM PT (reply REPORTS-HASM on https://reports.khamel.com/reports/review-reports-2026-12-13/):
+(1) every decision must make sense from its card alone, on a phone, without the rest of the page; (2) the publisher
+refuses a page whose decision card lacks the required fields; (3) rewrite the decisions still open on the homepage in
+the new format; (4) owner-facing pages go to reports.khamel.com only, also when a tool says to publish a claude.ai
+artifact. Owner note, same reply: on long reports he cannot tell "Got it, keep going" from "Send" (both send the same
+form today; R-47).

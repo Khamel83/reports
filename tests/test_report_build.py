@@ -11,12 +11,21 @@ HERE = pathlib.Path(__file__).resolve().parent
 loader = importlib.machinery.SourceFileLoader("report_build", str(HERE / ".." / "bin" / "report-build"))
 rb = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_build", loader))
 loader.exec_module(rb)
+_check = importlib.machinery.SourceFileLoader("report_check", str(HERE / ".." / "bin" / "report-check"))
+rc = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_check", _check))
+_check.exec_module(rc)
+
+DECISION = {"question": "Pick a demo plan now?", "about": "The demo plan for the test page.",
+            "why_now": "The next demo step waits on it.",
+            "choices": [{"label": "A", "result": "The demo keeps plan A."}, {"label": "B", "result": "The demo moves to plan B."}],
+            "recommended": "B", "why": "B is the cheaper demo plan.", "if_no_answer": "The demo keeps plan A.",
+            "undo": "Pick again at any time."}
 
 SRC = {"kind": "plan", "repo": "demo", "ticket": "T", "date": "Dec 10, 2026", "title": "A <title>",
        "summary": "One answer.", "stats": [{"n": 3, "label": "a"}, {"n": "$1", "label": "b"}],
        "sections": [{"title": "S", "blocks": [
            {"text": "Plain **bold** [link](https://example.com) <script>"},
-           {"decision": {"question": "Pick?", "choices": ["A", "B"], "recommended": "B", "why": "Because."}},
+           {"decision": DECISION},
            {"bars": {"title": "Cost", "unit": "$", "items": [{"label": "x", "value": 2}, {"label": "y", "value": 4}]}},
            {"slider": {"label": "Calls", "name": "calls", "min": 0, "max": 10, "value": 5,
                        "show": "max(0, calls * 2 - 3)", "readout": "Saves {} a day"}},
@@ -42,7 +51,8 @@ class Build(unittest.TestCase):
         self.assertIn('<a href="https://example.com">link</a>', page)
         self.assertNotIn("<script> ", page)
         self.assertIn('&lt;script&gt;', page)
-        self.assertIn('<div class="card ask" data-choices="B|A"><h3>Pick?</h3>', page)  # recommended first
+        self.assertIn('<div class="card ask" data-choices="B|A"><h3>Pick a demo plan now?</h3><dl class="brief">', page)  # recommended first
+        self.assertEqual(rc.problems(page), [])  # the builder's card passes the publish check
         self.assertIn("<b>$4</b>", page)
         self.assertIn('id="s1-out">Saves <b>7</b> a day', page)  # 5*2-3, the first value in the markup
         self.assertIn("v=>Math.max(0.0, v * 2.0 - 3.0)", page)
@@ -61,6 +71,14 @@ class Build(unittest.TestCase):
         self.bad(lambda s: s["sections"][0]["blocks"].append({"chart": {}}), "sections[0].blocks[6]")
         self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(recommended="C"),
                  "sections[0].blocks[1].decision.recommended")
+        self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(choices=["A", "B"]),
+                 "sections[0].blocks[1].decision.choices[0]")
+        self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(undo="unknown"),
+                 "sections[0].blocks[1].decision.undo")
+        self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].pop("why_now"),
+                 "sections[0].blocks[1].decision.why_now")
+        self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(question="Pick?"),
+                 "sections[0].blocks[1].decision.question")
 
     def test_formula_allows_only_the_input_numbers_and_min_max(self):
         for f in ("calls + alert(1)", "calls.constructor", "this", "calls ** 2 ; x", "round(calls)",

@@ -112,6 +112,15 @@ def check_indexes(repo, slug, pages):
             raise ValueError(f"{label} does not link {expected}")
 
 
+def decision_problems(page):
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("report_check", str(Path(__file__).resolve().parent / "report-check"))
+    module = module_from_spec(spec_from_loader("report_check", loader))
+    loader.exec_module(module)
+    return module.problems(page)
+
+
 def enqueue(args):
     repo, slug, source = args[:3]
     if len(args) == 3:
@@ -125,6 +134,11 @@ def enqueue(args):
         raise ValueError("invalid repo or slug")
     data = Path(source).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
+    if not (pending_path.exists() or receipt.exists()):
+        refused = decision_problems(data.decode("utf-8", "replace"))
+        if refused:  # before any snapshot: a refused page is never queued (bin/report-check, owner Dec 13, 2026)
+            raise ValueError("decision cards are incomplete:\n  " + "\n  ".join(refused)
+                             + "\nEach decision must make sense from its card alone (README, \"Decisions\").")
     with open(lock_path(), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if pending_path.exists() or receipt.exists():
