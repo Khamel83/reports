@@ -56,8 +56,10 @@ def read(*paths):
                 row = json.loads(raw)
             except ValueError:
                 continue
+            if not isinstance(row, dict) or not row.get("key"):
+                continue
             ident = (row.get("key"), row.get("source"), row.get("at"), row.get("ref"))
-            if isinstance(row, dict) and row.get("key") and ident not in seen:
+            if ident not in seen:
                 seen.add(ident)
                 rows.append(row)
     return sorted(rows, key=lambda r: str(r.get("at", "")))

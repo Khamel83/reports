@@ -82,6 +82,7 @@ class Build(unittest.TestCase):
         key = rm.ledger.card_key("alpha", "bed-2026-11-25", "Keep the demo widget?")
         with open(os.path.join(self.root, "_", "decisions.jsonl"), "w") as h:
             h.write(_json.dumps({"at": "2026-11-25T01:00:00+00:00", "key": key, "source": "chat", "answer": "A"}) + "\n")
+            h.write(_json.dumps({"at": "2099-01-01T00:30:00", "key": "lost:naive", "source": "lost"}) + "\n")
             h.write(_json.dumps({"at": "2099-01-01T00:00:00+00:00", "key": "lost:x", "source": "lost", "repo": "alpha",
                                  "slug": "bed-2026-11-25", "issue": "https://github.com/Khamel83/alpha/issues/1"}) + "\n")
         with tempfile.TemporaryDirectory() as empty:
@@ -94,6 +95,7 @@ class Build(unittest.TestCase):
                 rm.ledger.LEDGER = old
         self.assertEqual(rows[0]["asks"], ["Pick the demo plan now?"])
         self.assertEqual(rows[0]["unread"], 0)
+        self.assertEqual(len(lost), 2)  # a time with no offset counts as UTC
         out = rm.render(rows, "2026-11-25", lost=lost)
         self.assertIn("was not taken", out)
         self.assertIn("https://github.com/Khamel83/alpha/issues/1", out)

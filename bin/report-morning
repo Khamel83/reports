@@ -127,6 +127,8 @@ def lost_replies(root, now=None, hours=30):
             at = datetime.fromisoformat(str(row.get("at")))
         except ValueError:
             continue
+        if at.tzinfo is None:  # a time with no offset is read as UTC
+            at = at.replace(tzinfo=timezone.utc)
         if row.get("source") == "lost" and (now - at).total_seconds() < hours * 3600:
             out.append(row)
     return out

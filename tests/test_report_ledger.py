@@ -49,5 +49,11 @@ class Ledger(unittest.TestCase):
         self.assertEqual(len(self.l.read(self.l.LEDGER, copy)), 1)  # the same row from two files counts once
 
 
+    def test_lines_that_are_not_objects_are_skipped(self):
+        with open(self.l.LEDGER, "w") as f:
+            f.write('null\n[]\n"x"\n3\n{"key": "k", "source": "chat", "at": "2026-12-14T00:00:00"}\n')
+        self.assertEqual([r["key"] for r in self.l.read(self.l.LEDGER)], ["k"])
+
+
 if __name__ == "__main__":
     unittest.main()

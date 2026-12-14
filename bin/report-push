@@ -110,11 +110,16 @@ def gh(args, token, timeout=30):
     return subprocess.run([os.environ.get("GH_BIN", "gh"), *args], capture_output=True, text=True, timeout=timeout, env=env)
 
 
+REPO_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+
+
 def open_issue(r):
     """A GitHub issue in the page's repo for a reply that no session took (owner, Dec 13, 2026: 'Issue in the page's
     repo'). Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets no reply text."""
     repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
     ref = ref_for(repo, r.get("drop_id"))
+    if not REPO_NAME.fullmatch(repo):  # a GitHub repo name only: no "/", "..", or leading "-"
+        return ""
     try:
         token = subprocess.run([os.environ.get("GITHUB_APP_TOKEN_BIN", "github-app-token"), "--repo", repo, "issues=write",
                                 "metadata=read"], capture_output=True, text=True, timeout=30).stdout.strip()
@@ -135,8 +140,10 @@ def open_issue(r):
 
 
 def lost(r, why):
-    """Record a reply that no session took, and open its issue."""
-    issue = open_issue(r)
+    """Record a reply that no session took, and open its issue. A reply with no text and no answers (a bare
+    "Got it, keep going") needs no action, so it gets a ledger row and no issue."""
+    empty = not str(r.get("text") or "").strip() and not r.get("answers")
+    issue = "" if empty else open_issue(r)
     ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""), key=f"lost:{r.get('drop_id')}",
                        question="", answer=line(r.get("text"), 500), source="lost", ref=str(r.get("drop_id") or ""),
                        issue=issue, why=why[:200]))

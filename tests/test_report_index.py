@@ -54,6 +54,27 @@ class NeedsYou(unittest.TestCase):
         self.reply("a", "new", NOW - timedelta(days=3))
         self.assertEqual(self.paths([row("/a/new/")]), ["/a/new/"])
 
+    def test_answered_cards_leave_and_the_page_leaves_when_all_are_answered(self):
+        r = row("/a/new/", asks=("Pick one?", "Keep the demo widget?"))
+        one = {index.ledger.card_key("a", "new", "keep the  demo widget?"): {"answer": "Keep"}}
+        out = index.needs_you([r], NOW, done=one)
+        self.assertEqual(out[0]["asks"], ["Pick one?"])
+        both = dict(one, **{index.ledger.card_key("a", "new", "Pick one?"): {"answer": "A"}})
+        self.assertEqual(index.needs_you([r], NOW, done=both), [])
+
+    def test_ledger_copy_in_the_content_tree_is_merged(self):
+        os.environ["REPORTS_LEDGER"] = os.path.join(self.dir, "ledger.jsonl")
+        index.ledger.LEDGER = os.environ["REPORTS_LEDGER"]
+        try:
+            index.ledger.append({"repo": "a", "slug": "new", "key": "k1", "source": "chat", "answer": "A"})
+            done = index.sync_ledger(self.dir)
+            self.assertIn("k1", done)
+            self.assertTrue(os.path.exists(os.path.join(self.dir, "_", "decisions.jsonl")))
+            os.remove(index.ledger.LEDGER)  # a host with no ledger still reads the copy
+            self.assertIn("k1", index.sync_ledger(self.dir))
+        finally:
+            os.environ.pop("REPORTS_LEDGER", None)
+
     def test_morning_and_older_bed_pages_are_left_out(self):
         rows = [row("/a/bed-2/", kind="bed"), row("/a/bed-1/", kind="bed", days=2), row("/reports/morning-1/", kind="morning")]
         self.assertEqual(self.paths(rows), ["/a/bed-2/"])

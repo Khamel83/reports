@@ -120,6 +120,17 @@ class ReportPush(unittest.TestCase):
         self.assertNotIn("secret words", issue)
         self.assertIn("public", issue)
 
+    def test_empty_reply_and_bad_repo_open_no_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "")
+        self.inbox.add("../x", "rethink", "words")
+        self.origin("../x", "rethink", "gone")
+        for t in range(0, 120, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(self.gh_calls(), [])
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(len(lost), 2)
+
     def test_message_is_one_printable_line(self):
         msg = self.push.message({"repo": "a", "slug": "b", "text": "yes\x1b[2J\x03\nno " + "x" * 5000, "choice": "Go\x04"})
         self.assertTrue(msg.isprintable())
