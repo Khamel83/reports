@@ -1,10 +1,11 @@
 # Handoff
 ## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
 Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
-(CONTEXT). Card-alone check and builder (#61), one Send button (#62), skill and rule text (Infra #3264), 16 old
-pages republished with closed or rewritten cards (R-49). Not on forge yet: Infra #3264 (chezmoi drift, Infra #3265).
+(CONTEXT). Card-alone check and builder (#61), one Send button (#62), 16 old pages republished with closed or
+rewritten cards (R-49). Merged but not deployed on forge: skill and rule text (Infra #3264), because chezmoi-update is
+blocked by local drift (Infra #3265).
 Replies to the 16 republished pages now push to pane wD:p1 (this session). If that pane is gone, each repo's session
-reads them with `bin/report-replies <repo> <slug>`. Open cards: janitor/bed-2026-12-05, infra/ci-weekly-2026-w50,
+reads them with `bin/report-replies <repo> <slug>`. Open rewritten cards: janitor/bed-2026-12-05, infra/ci-weekly-2026-w50 (2),
 g2k/free-tiers (2). Next: R-47 rest, R-48 test set, R-51. Recheck: homepage "Needs you" lists 7 pages.
 
 ## Bed night 2026-12-10 (Dec 9, 11:47 PM to Dec 10, about 12:30 AM PT)
