@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""report-card-score — the weekly score of the decision cards agents wrote (R-52).
+
+Owner decision, Dec 13, 2026, 11:55 PM PT (reply REPORTS-E8DQ on reports/plan-shared-loop): score the decision
+cards weekly in the morning report, through G2K at a named quality threshold; G2K picks the model, never this repo.
+
+usage: report-card-score prompt <content-dir> <date>        print the scoring prompt (exit 3: no cards that week)
+       report-card-score insert <morning.html> <answer.html> put the cleaned answer into the built morning page
+
+`prompt` takes the decision cards (`.card.ask[data-choices]`) of every page committed in the 7 days up to <date>,
+newest first, at most MAX_CARDS, each cut to MAX_CARD characters, with the local checker's result (bin/report-check).
+The caller (infra skills/bed/morning.sh) sends it once a week with `g2k-review --quality high --caller reports`
+and gives the answer to `insert`, which keeps only the tags and classes bin/report-morning allows.
+Cost: one G2K request a week (about 4.3 a month, beside the about 30 a month of the nightly analysis).
+"""
+import html
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load(name, file):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(HERE, file))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(mod)
+    return mod
+
+
+check = _load("report_check", "report-check")
+morning = _load("report_morning", "report-morning")
+MAX_CARDS = 40
+MAX_CARD = 1500
+NAME = re.compile(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*/index\.html\Z")
+
+PROMPT = """You check decision cards that agents wrote for the owner. The owner reads each card on a phone and must
+be able to answer it from the card alone: what it is about, why now, what each choice does, the recommendation and
+why, what happens with no answer, and how to undo. Score each card from 1 (cannot answer without other reading) to 5
+(can answer at once). A card that the local checker refused (see "checker") scores at most 2.
+
+Write in ASD-STE100 Simplified Technical English. Output only HTML, no Markdown and no code fence:
+<section><h2>Decision cards this week</h2>
+<p>N cards scored. M score 3 or lower. One sentence: the most common fault.</p>
+<div class="grid"> up to three <div class="card"><h3>page path <span class="tag bad">score</span></h3>
+<p>the question, short</p><p>one reason, and the one fix that would help most</p></div> for the worst cards </div>
+</section>
+Use only these tags: section h2 h3 p div span strong b em small code a. Use only links given below (page paths).
+"""
+
+
+def recent_pages(root, date, days=7):
+    """Page paths (repo/slug/index.html) committed in the `days` days up to the end of `date`, newest first."""
+    end = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=morning.PT) + timedelta(days=1)
+    start = end - timedelta(days=days)
+    # Dates are filtered here, not with --since: git stops its walk at the first older commit.
+    out = subprocess.run(["git", "-C", root, "log", "-n", "3000", "--format=@%ct %s", "--name-only"],
+                         capture_output=True, text=True).stdout
+    seen, inside = [], False
+    for rel in out.splitlines():
+        if rel.startswith("@"):
+            stamp, _, subject = rel[1:].partition(" ")
+            inside = start.timestamp() <= int(stamp) < end.timestamp() and not subject.startswith("restyle:")
+        elif inside and NAME.match(rel) and rel not in seen and not rel.split("/")[1].startswith("morning-") \
+                and os.path.isfile(os.path.join(root, rel)):
+            seen.append(rel)
+    return seen
+
+
+def prompt(root, date):
+    parts, n = [PROMPT, f"Week up to {date}.\n"], 0
+    for rel in recent_pages(root, date):
+        with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as handle:
+            page = handle.read()
+        faults = check.problems(page)
+        for k, (question, _, card) in enumerate(check.cards(page), 1):
+            if n >= MAX_CARDS:
+                break
+            n += 1
+            mine = [re.sub(r"\s*\(<.*?\)\s*$", "", f.split(": ", 1)[-1]) for f in faults if f.startswith(f"card {k} ")]
+            parts.append(f"===== /{os.path.dirname(rel)}/ card {k}; checker: {'; '.join(mine) or 'passed'}\n"
+                         f"{morning.text(card)[:MAX_CARD]}\n")
+    return "\n".join(parts) if n else ""
+
+
+def insert(page, answer):
+    """The morning page with the cleaned answer after its header; unchanged when the answer is not a section."""
+    fragment = morning.clean(answer)
+    if not re.search(r"<h2>", fragment) or "</header>" not in page:
+        return page
+    return page.replace("</header>", "</header>\n" + fragment + "\n", 1)
+
+
+def main(argv):
+    if len(argv) == 3 and argv[0] == "prompt" and morning.real_date(argv[2]):
+        text = prompt(argv[1], argv[2])
+        if not text:
+            print(f"no decision cards in the week up to {argv[2]}", file=sys.stderr)
+            return 3
+        sys.stdout.write(text)
+        return 0
+    if len(argv) == 3 and argv[0] == "insert":
+        with open(argv[1], encoding="utf-8") as handle:
+            page = handle.read()
+        with open(argv[2], encoding="utf-8", errors="replace") as handle:
+            done = insert(page, handle.read())
+        with open(argv[1], "w", encoding="utf-8") as handle:
+            handle.write(done)
+        print("scores added" if done != page else "scores not added (no usable answer)", file=sys.stderr)
+        return 0
+    print(__doc__.split("\n\n")[2], file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
