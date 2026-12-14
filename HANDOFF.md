@@ -1,11 +1,18 @@
 # Handoff
+## Morning report off the Mac 2026-12-14 (12:01 AM PT)
+Owner: "Let's get whatever we can off the Mac. It should be running on Forge like everything else." The morning
+report now runs on forge (`bed-morning.timer`, 5:00 AM PT; Infra #3274, timer live before merge). Mac launchd unload:
+Infra host-step #3275. Other Mac jobs: sorted on Infra #3018 (comment Dec 14); live list asked in host-step #3276.
+R-52 weekly card score: https://github.com/Khamel83/reports/pull/71 plus Infra #3274. Recheck after 5 AM:
+`journalctl --user -u bed-morning -n 30`, then open https://reports.khamel.com/morning/.
+
 ## Shared loop plan 2026-12-13 (11:53 PM PT; answered 11:55 PM PT)
 Published https://reports.khamel.com/reports/plan-shared-loop/. Omar answered all three (CONTEXT.md, REPORTS-E8DQ):
 build the ledger (R-51), lost replies open an issue in the page's repo (R-47), weekly card score through G2K at a
 named threshold (R-52). Building: ledger and lost-reply issues in https://github.com/Khamel83/reports/pull/69, skill
 step in https://github.com/Khamel83/infra/pull/3272. Found: the skill publisher skipped the card check (fix: Infra
 #3269, open). Forge chezmoi update reconciled one-time at 11:50 PM PT, so Infra #3264 is live on forge (Infra #3265,
-lasting fix open). Next: merge and deploy #69, then R-52.
+lasting fix open). Next: merge and deploy #69 and #71.
 
 ## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
 Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
