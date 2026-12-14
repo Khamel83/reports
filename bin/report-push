@@ -5,10 +5,12 @@ Every POLL seconds this reads new inbox items with the same cursor read as bin/r
 file, so the two never move each other's cursor). For each new reply it finds the pane that last published
 that page (publish.sh appends {"repo","slug","pane"} to ORIGINS from HERDR_PANE_ID) and runs
 `herdr agent prompt <pane> <text>`. A pane that is gone or busy is tried again on each poll for RETRY seconds;
-after that the reply stays in the inbox, and the session reads it with bin/report-replies.
+after that the reply stays in the inbox, a "lost" row goes in the ledger (bin/report-ledger) and an issue opens in the
+page's repo. Every reply's card answers go in the ledger when the reply arrives, so the card closes everywhere.
 The first run marks the inbox as read without pushing, so old replies are never sent again.
 Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
-the tailnet; no paid provider. Plus one content read per new reply.
+the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per lost reply (App token,
+repo visibility, issue); none otherwise.
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr)
 """
 import fcntl
@@ -27,6 +29,9 @@ HERE = pathlib.Path(__file__).resolve().parent
 _loader = importlib.machinery.SourceFileLoader("report_replies", str(HERE / "report-replies"))
 replies = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_replies", _loader))
 _loader.exec_module(replies)
+_lloader = importlib.machinery.SourceFileLoader("report_ledger", str(HERE / "report-ledger"))
+ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_ledger", _lloader))
+_lloader.exec_module(ledger)
 
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
 ORIGINS = STATE_DIR / "report-origins.jsonl"
@@ -100,6 +105,44 @@ def deliver(pane, text):
     return done.returncode == 0, (done.stderr or done.stdout).strip()[:200]
 
 
+def gh(args, token, timeout=30):
+    env = dict(os.environ, GH_TOKEN=token, GH_PROMPT_DISABLED="1")
+    return subprocess.run([os.environ.get("GH_BIN", "gh"), *args], capture_output=True, text=True, timeout=timeout, env=env)
+
+
+def open_issue(r):
+    """A GitHub issue in the page's repo for a reply that no session took (owner, Dec 13, 2026: 'Issue in the page's
+    repo'). Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets no reply text."""
+    repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
+    ref = ref_for(repo, r.get("drop_id"))
+    try:
+        token = subprocess.run([os.environ.get("GITHUB_APP_TOKEN_BIN", "github-app-token"), "--repo", repo, "issues=write",
+                                "metadata=read"], capture_output=True, text=True, timeout=30).stdout.strip()
+        if not token:
+            return ""
+        seen = gh(["api", f"repos/Khamel83/{repo}", "--jq", ".private"], token)
+        private = seen.returncode == 0 and seen.stdout.strip() == "true"
+        url = line(r.get("page_url"), 300) or f"https://reports.khamel.com/{repo}/{slug}/"
+        body = (f"Omar replied on {url} ({ref}), and no session took the reply: the pane that wrote the page was gone.\n\n"
+                + (f"Reply:\n\n> {line(r.get('text'), 3000)}\n\n" if private else
+                   "This repo is public, so the reply text is not copied here.\n\n")
+                + f"Read it on forge: `bin/report-replies {repo} {slug}` (reports repo). Act on it, then close this issue.")
+        made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Owner reply waiting: {repo}/{slug} ({ref})",
+                   "--body", body], token)
+        return made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def lost(r, why):
+    """Record a reply that no session took, and open its issue."""
+    issue = open_issue(r)
+    ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""), key=f"lost:{r.get('drop_id')}",
+                       question="", answer=line(r.get("text"), 500), source="lost", ref=str(r.get("drop_id") or ""),
+                       issue=issue, why=why[:200]))
+    print(f"lost {r.get('drop_id')}: {why}; issue {issue or 'not opened'}", flush=True)
+
+
 def load():
     try:
         state = json.loads(STATE.read_text())
@@ -128,6 +171,11 @@ def step(base, state, now):
         failed = err
     for r in state["replies"][before:]:
         state["pending"].append({"reply": r, "since": now})
+        try:  # the card is answered when the reply arrives, whoever acts on it
+            for row in ledger.from_reply(r):
+                ledger.append(row)
+        except OSError as err:
+            print(f"ledger write failed for {r.get('drop_id')}: {err}", flush=True)
     state["replies"] = state["replies"][-200:]  # only the duplicate check needs these
     pushed, keep, where = [], [], origins()
     for item in state["pending"]:
@@ -142,7 +190,7 @@ def step(base, state, now):
             elif now - item["since"] < RETRY and pane:
                 keep.append(item)
             else:
-                print(f"left in inbox {r.get('drop_id')}: {why}", flush=True)
+                lost(r, why)
         except Exception as err:  # noqa: BLE001
             print(f"dropped a bad reply ({type(err).__name__}: {err}); it stays in the inbox", flush=True)
     state["pending"] = keep

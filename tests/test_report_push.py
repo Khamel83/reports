@@ -48,6 +48,15 @@ class ReportPush(unittest.TestCase):
         with open(herdr, "w") as f:  # fake herdr: pane "gone" fails, any other pane records the prompt
             f.write(f'#!/bin/sh\n[ "$3" = gone ] && exit 1\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
         os.chmod(herdr, 0o755)
+        self.gh_log = os.path.join(self.dir, "gh.log")  # every fake GitHub request, one line each
+        for name, body in (("token", 'echo "token $*" >> {log}; echo tok'),
+                           ("gh", 'echo "gh $*" >> {log}; case "$1" in api) echo true;; issue) echo https://github.com/Khamel83/x/issues/9;; esac')):
+            path = os.path.join(self.dir, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body.format(log=self.gh_log) + "\n")
+            os.chmod(path, 0o755)
+        os.environ["GITHUB_APP_TOKEN_BIN"] = os.path.join(self.dir, "token")
+        os.environ["GH_BIN"] = os.path.join(self.dir, "gh")
         self.push = load(self.dir, herdr)
         self.inbox = FakeInbox()
         self.push.replies.get = self.inbox.get
@@ -69,6 +78,47 @@ class ReportPush(unittest.TestCase):
         self.assertRegex(self.pushed()[0], r"^wD:p1\|REPORTS-[A-HJ-NP-Z2-9]{4}: Omar replied on https://r/reports/rethink/")
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)  # sent once
+
+    def gh_calls(self):
+        """One string per fake GitHub request (an issue body can have several lines)."""
+        text = open(self.gh_log).read() if os.path.exists(self.gh_log) else ""
+        calls = []
+        for row in text.splitlines():
+            if row.startswith(("token ", "gh ")):
+                calls.append(row)
+            elif calls:
+                calls[-1] += "\n" + row
+        return calls
+
+    def test_answers_go_in_the_ledger_and_a_lost_reply_opens_one_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "Decisions: ...")
+        self.inbox.content["d1"]["answers"] = [{"question": "Keep  the Demo widget?", "choice": "Keep it", "note": ""}]
+        self.push.step("x", self.state, 0)
+        rows = self.push.ledger.read(self.push.ledger.LEDGER)
+        self.assertEqual([r["source"] for r in rows], ["reply"])
+        self.assertEqual(rows[0]["key"], self.push.ledger.card_key("reports", "rethink", "keep the demo widget?"))
+        self.assertEqual(self.gh_calls(), [])  # no GitHub request while the reply is still pending
+        for t in range(5, 3600, 5):  # one simulated hour of polls
+            self.push.step("x", self.state, t)
+        calls = self.gh_calls()
+        self.assertEqual(len(calls), 3, calls)  # App token, repo visibility, issue: once, never again
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
+        issue = [c for c in calls if c.startswith("gh issue")][0]
+        self.assertIn("Decisions: ...", issue)  # the fake repo is private, so the text is in the issue
+
+    def test_public_repo_issue_has_no_reply_text(self):
+        with open(os.path.join(self.dir, "gh"), "w") as f:
+            f.write(f'#!/bin/sh\necho "gh $*" >> {self.gh_log}; case "$1" in api) echo false;; issue) echo u;; esac\n')
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "secret words")
+        for t in range(0, 120, 5):
+            self.push.step("x", self.state, t)
+        issue = [c for c in self.gh_calls() if c.startswith("gh issue")][0]
+        self.assertNotIn("secret words", issue)
+        self.assertIn("public", issue)
 
     def test_message_is_one_printable_line(self):
         msg = self.push.message({"repo": "a", "slug": "b", "text": "yes\x1b[2J\x03\nno " + "x" * 5000, "choice": "Go\x04"})

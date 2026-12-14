@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""report-ledger — the record of every answered report decision, so a card closes everywhere it shows.
+
+Owner decision, Dec 13, 2026, 11:55 PM PT (reply REPORTS-E8DQ on reports/plan-shared-loop): an answer given on the
+page or in chat closes the card on the homepage and in the morning report; a reply whose session is gone opens an
+issue in the page's repo.
+
+One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
+  {"at": ISO time, "repo", "slug", "key", "question", "answer", "source": "reply"|"chat"|"lost", "ref"?, "issue"?}
+`key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
+characters (the reply box sends at most 200), hashed with the page. A card is answered when a "reply" or "chat" row
+has its key. "lost" rows list replies that no session took (bin/report-push writes them and opens the issue).
+Writers: bin/report-push (reply, lost) and the `decide` command below (chat). Readers: bin/report-index (homepage;
+it also copies the ledger into the content tree as _/decisions.jsonl, so the morning job on another host reads it)
+and bin/report-morning.
+
+usage:
+  report-ledger decide <repo> <slug> <part of the question> <answer>   record an answer the owner gave in chat
+  report-ledger list <repo> <slug>                                     the page's decision cards and their answers
+"""
+import fcntl
+import hashlib
+import html
+import json
+import os
+import pathlib
+import re
+import sys
+from datetime import datetime, timezone
+
+STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
+LEDGER = pathlib.Path(os.environ.get("REPORTS_LEDGER") or STATE_DIR / "report-decisions.jsonl")
+CONTENT_COPY = "_/decisions.jsonl"
+ASK = re.compile(r'<div class="card ask"[^>]*>\s*<h3[^>]*>(.*?)</h3>', re.S)
+
+
+def norm(question):
+    text = html.unescape(re.sub(r"<[^>]+>", "", str(question or "")))
+    return " ".join(text.split()).lower()[:200]
+
+
+def card_key(repo, slug, question):
+    return hashlib.sha256(f"{repo}/{slug}\n{norm(question)}".encode()).hexdigest()[:16]
+
+
+def read(*paths):
+    """Rows from every ledger file given, without duplicates, oldest first."""
+    rows, seen = [], set()
+    for path in paths:
+        try:
+            lines = pathlib.Path(path).read_text().splitlines()
+        except OSError:
+            continue
+        for raw in lines:
+            try:
+                row = json.loads(raw)
+            except ValueError:
+                continue
+            ident = (row.get("key"), row.get("source"), row.get("at"), row.get("ref"))
+            if isinstance(row, dict) and row.get("key") and ident not in seen:
+                seen.add(ident)
+                rows.append(row)
+    return sorted(rows, key=lambda r: str(r.get("at", "")))
+
+
+def answered(rows):
+    """key -> the newest answer row (reply or chat)."""
+    out = {}
+    for row in rows:
+        if row.get("source") in ("reply", "chat"):
+            out[row["key"]] = row
+    return out
+
+
+def append(row, path=None):
+    path = pathlib.Path(path or LEDGER)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **row}
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with open(path, "a") as handle:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    return row
+
+
+def from_reply(reply):
+    """Ledger rows for each card answer in one page reply."""
+    repo, slug = str(reply.get("repo") or ""), str(reply.get("slug") or "")
+    rows = []
+    for a in reply.get("answers") or []:
+        if isinstance(a, dict) and a.get("question") and (a.get("choice") or a.get("note")):
+            answer = " ".join(x for x in (str(a.get("choice") or ""), str(a.get("note") or "")) if x)
+            rows.append(dict(repo=repo, slug=slug, key=card_key(repo, slug, a["question"]), question=norm(a["question"]),
+                             answer=answer[:500], source="reply", ref=str(reply.get("drop_id") or "")))
+    return rows
+
+
+def questions(content, repo, slug):
+    page = pathlib.Path(content, repo, slug, "index.html").read_text(encoding="utf-8")
+    return [" ".join(html.unescape(re.sub(r"<[^>]+>", "", q)).split()) for q in ASK.findall(page)]
+
+
+def content_dir():
+    return os.environ.get("REPORTS_CONTENT_DIR") or str(pathlib.Path.home() / "code/reports-content")
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[0] == "list":
+        repo, slug = argv[1], argv[2]
+        done = answered(read(LEDGER, pathlib.Path(content_dir(), CONTENT_COPY)))
+        for q in questions(content_dir(), repo, slug):
+            row = done.get(card_key(repo, slug, q))
+            print(f"{'ANSWERED' if row else 'open    '}  {q}" + (f"  ->  {row['answer']} ({row['source']})" if row else ""))
+        return 0
+    if len(argv) == 5 and argv[0] == "decide":
+        repo, slug, part, answer = argv[1:]
+        found = [q for q in questions(content_dir(), repo, slug) if part.lower() in q.lower()]
+        if len(found) != 1:
+            print(f"report-ledger: {len(found)} cards on {repo}/{slug} match {part!r}; give a longer part of the question",
+                  file=sys.stderr)
+            for q in found:
+                print(f"  {q}", file=sys.stderr)
+            return 1
+        row = append(dict(repo=repo, slug=slug, key=card_key(repo, slug, found[0]), question=norm(found[0]),
+                          answer=answer[:500], source="chat"))
+        print(json.dumps(row))
+        return 0
+    print(__doc__.split("usage:")[1].rstrip(), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
