@@ -9,8 +9,8 @@ after that the reply stays in the inbox, a "lost" row goes in the ledger (bin/re
 page's repo. Every reply's card answers go in the ledger when the reply arrives, so the card closes everywhere.
 The first run marks the inbox as read without pushing, so old replies are never sent again.
 Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
-the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per lost reply (App token,
-repo visibility, issue); none otherwise.
+the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per try to open a lost reply's
+issue (App token, repo visibility, issue), at most 12 tries 15 minutes apart; none otherwise.
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr)
 """
 import fcntl
@@ -126,9 +126,11 @@ def open_issue(r):
         if not token:
             return ""
         seen = gh(["api", f"repos/Khamel83/{repo}", "--jq", ".private"], token)
-        private = seen.returncode == 0 and seen.stdout.strip() == "true"
+        if seen.returncode != 0 or seen.stdout.strip() not in ("true", "false"):
+            return ""  # visibility unknown: try again later, never guess
+        private = seen.stdout.strip() == "true"
         url = line(r.get("page_url"), 300) or f"https://reports.khamel.com/{repo}/{slug}/"
-        body = (f"Omar replied on {url} ({ref}), and no session took the reply: the pane that wrote the page was gone.\n\n"
+        body = (f"Omar replied on {url} ({ref}), and no session took the reply in 10 minutes (the session that wrote the page was gone or busy).\n\n"
                 + (f"Reply:\n\n> {line(r.get('text'), 3000)}\n\n" if private else
                    "This repo is public, so the reply text is not copied here.\n\n")
                 + f"Read it on forge: `bin/report-replies {repo} {slug}` (reports repo). Act on it, then close this issue.")
@@ -139,15 +141,40 @@ def open_issue(r):
         return ""
 
 
-def lost(r, why):
-    """Record a reply that no session took, and open its issue. A reply with no text and no answers (a bare
-    "Got it, keep going") needs no action, so it gets a ledger row and no issue."""
-    empty = not str(r.get("text") or "").strip() and not r.get("answers")
-    issue = "" if empty else open_issue(r)
-    ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""), key=f"lost:{r.get('drop_id')}",
-                       question="", answer=line(r.get("text"), 500), source="lost", ref=str(r.get("drop_id") or ""),
-                       issue=issue, why=why[:200]))
-    print(f"lost {r.get('drop_id')}: {why}; issue {issue or 'not opened'}", flush=True)
+ISSUE_RETRY = 900  # seconds between tries to open the issue of a lost reply
+ISSUE_TRIES = 12  # then the reply is recorded with no issue (the morning report says so)
+
+
+def lost(state, r, why, now):
+    """Queue a reply that no session took: its issue is opened by the next step(), and tried again on failure."""
+    state.setdefault("lost", []).append({"reply": r, "why": why[:200], "tries": 0, "next": now})
+    print(f"no session took {r.get('drop_id')}: {why}", flush=True)
+
+
+def settle_lost(state, now):
+    """Open the issue of each queued lost reply; on success, or after ISSUE_TRIES failures, write its ledger row.
+    A reply with no text and no answers (a bare "Got it, keep going") needs no action and gets no issue.
+    GitHub: 3 requests a try; at most ISSUE_TRIES tries a lost reply."""
+    keep = []
+    for item in state.get("lost", []):
+        r = item["reply"]
+        if item["next"] > now:
+            keep.append(item)
+            continue
+        empty = not str(r.get("text") or "").strip() and not r.get("answers")
+        no_repo = not REPO_NAME.fullmatch(line(r.get("repo"), 64))  # no issue is possible: do not try again
+        issue = "" if empty or no_repo else open_issue(r)
+        item["tries"] += 1
+        if issue or empty or no_repo or item["tries"] >= ISSUE_TRIES:
+            ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""), key=f"lost:{r.get('drop_id')}",
+                               question="", answer=line(r.get("text"), 500), source="lost",
+                               ref=str(r.get("drop_id") or ""), issue=issue, why=item["why"]))
+            print(f"lost {r.get('drop_id')}: issue {issue or 'not opened'}", flush=True)
+        else:
+            item["next"] = now + ISSUE_RETRY
+            keep.append(item)
+            print(f"issue for {r.get('drop_id')} not opened (try {item['tries']}); next try in {ISSUE_RETRY} s", flush=True)
+    state["lost"] = keep
 
 
 def load():
@@ -181,8 +208,8 @@ def step(base, state, now):
         try:  # the card is answered when the reply arrives, whoever acts on it
             for row in ledger.from_reply(r):
                 ledger.append(row)
-        except OSError as err:
-            print(f"ledger write failed for {r.get('drop_id')}: {err}", flush=True)
+        except Exception as err:  # noqa: BLE001  a bad reply never stops the others
+            print(f"ledger write failed for {r.get('drop_id')}: {type(err).__name__}: {err}", flush=True)
     state["replies"] = state["replies"][-200:]  # only the duplicate check needs these
     pushed, keep, where = [], [], origins()
     for item in state["pending"]:
@@ -197,10 +224,14 @@ def step(base, state, now):
             elif now - item["since"] < RETRY and pane:
                 keep.append(item)
             else:
-                lost(r, why)
+                lost(state, r, why, now)
         except Exception as err:  # noqa: BLE001
             print(f"dropped a bad reply ({type(err).__name__}: {err}); it stays in the inbox", flush=True)
     state["pending"] = keep
+    try:
+        settle_lost(state, now)
+    except Exception as err:  # noqa: BLE001  the queue stays; next poll tries again
+        print(f"lost-reply step failed ({type(err).__name__}: {err})", flush=True)
     if failed:
         raise failed
     return pushed

@@ -100,7 +100,7 @@ def collect(root, date, skipped=None):
             lede = re.search(r'<p class="lede">(.*?)</p>', page, re.S)
             status = meta(page, "bed:status")
             found = re.findall(r'<div class="card ask"[^>]*>\s*<h3[^>]*>(.*?)</h3>', page, re.S)
-            asks = [text(h) for h in found if ledger.card_key(repo, slug, h) not in done]  # answered cards leave
+            asks = [text(h) for h in found if ledger.card_key(repo, slug, text(h)) not in done]  # answered cards leave
             answered_here = len(found) - len(asks)
             stats = [(text(b), text(label)) for b, label in
                      re.findall(r'<div class="stat"><b>(.*?)</b>(.*?)</div>', page, re.S)]
@@ -269,7 +269,7 @@ def render(rows, date, skipped=(), analysis=None, lost=()):
                        f'It is not in the counts above.</p>\n' for path, why in skipped)
     lost_cards = "".join(
         f'<div class="card ask"><h3>A reply you sent to {e(r.get("repo", ""))}/{e(r.get("slug", ""))} was not taken</h3>'
-        f'<p>The session that wrote the page was gone. '
+        f'<p>No session took it in 10 minutes. '
         + (f'It waits in <a href="{e(r["issue"])}">this issue</a>.' if str(r.get("issue", "")).startswith("https://")
            else "No issue could be opened; send it again on the page.")
         + f'</p><p><a class="btn" href="/{e(r.get("repo", ""))}/{e(r.get("slug", ""))}/">Open the page</a></p></div>\n'

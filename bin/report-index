@@ -171,7 +171,7 @@ _lloader.exec_module(ledger)
 
 def sync_ledger(root):
     """Merge this host's decision ledger into the content tree's copy (_/decisions.jsonl), so a host without the
-    ledger (the morning job's) reads the same answers. Returns key -> answer row."""
+    ledger reads the same answers (the morning job on forge reads both). Returns key -> answer row."""
     copy = os.path.join(root, ledger.CONTENT_COPY)
     rows = ledger.read(copy, ledger.LEDGER)
     if rows:

@@ -120,6 +120,31 @@ class ReportPush(unittest.TestCase):
         self.assertNotIn("secret words", issue)
         self.assertIn("public", issue)
 
+    def test_failed_issue_is_tried_again_later(self):
+        flag = os.path.join(self.dir, "fail-once")
+        open(flag, "w").close()
+        with open(os.path.join(self.dir, "token"), "w") as f:  # no token while the flag file exists
+            f.write(f'#!/bin/sh\necho "token $*" >> {self.gh_log}\nif [ -e {flag} ]; then rm {flag}; exit 1; fi\necho tok\n')
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "words")
+        for t in range(0, 600, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(len(self.gh_calls()), 1)  # the failed try only
+        self.assertEqual([r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"], [])
+        for t in range(600, 600 + self.push.ISSUE_RETRY + 10, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(len(self.gh_calls()), 4)  # then one full try: token, visibility, issue
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
+
+    def test_bad_answers_field_does_not_stop_other_replies(self):
+        self.origin("reports", "rethink", "wD:p1")
+        self.inbox.add("reports", "rethink", "one")
+        self.inbox.content["d1"]["answers"] = 7
+        self.inbox.add("reports", "rethink", "two")
+        self.push.step("x", self.state, 0)
+        self.assertEqual(len(self.pushed()), 2)
+
     def test_empty_reply_and_bad_repo_open_no_issue(self):
         self.origin("reports", "rethink", "gone")
         self.inbox.add("reports", "rethink", "")
