@@ -4,7 +4,7 @@
 Owner decision, Dec 13, 2026, 11:55 PM PT (reply REPORTS-E8DQ on reports/plan-shared-loop): score the decision
 cards weekly in the morning report, through G2K at a named quality threshold; G2K picks the model, never this repo.
 
-usage: report-card-score prompt <content-dir> <date>        print the scoring prompt (exit 3: no cards that week)
+usage: report-card-score prompt <content-dir> <date>        print the scoring prompt (exit 3: no cards that week; 4: git failed)
        report-card-score insert <morning.html> <answer.html> put the cleaned answer into the built morning page
 
 `prompt` takes the decision cards (`.card.ask[data-choices]`) of every page committed in the 7 days up to <date>,
@@ -41,7 +41,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*/index\.html\Z")
 PROMPT = """You check decision cards that agents wrote for the owner. The owner reads each card on a phone and must
 be able to answer it from the card alone: what it is about, why now, what each choice does, the recommendation and
 why, what happens with no answer, and how to undo. Score each card from 1 (cannot answer without other reading) to 5
-(can answer at once). A card that the local checker refused (see "checker") scores at most 2.
+(can answer at once). A card that the local checker refused (see "checker") scores at most 2. A card that ends
+with "[cut]" was shortened for this check: do not count as missing what can follow the cut.
 
 Write in ASD-STE100 Simplified Technical English. Output only HTML, no Markdown and no code fence:
 <section><h2>Decision cards this week</h2>
@@ -58,8 +59,11 @@ def recent_pages(root, date, days=7):
     end = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=morning.PT) + timedelta(days=1)
     start = end - timedelta(days=days)
     # Dates are filtered here, not with --since: git stops its walk at the first older commit.
-    out = subprocess.run(["git", "-C", root, "log", "-n", "3000", "--format=@%ct %s", "--name-only"],
-                         capture_output=True, text=True).stdout
+    done = subprocess.run(["git", "-C", root, "log", "-n", "3000", "--format=@%ct %s", "--name-only"],
+                          capture_output=True, text=True)
+    if done.returncode != 0:
+        raise RuntimeError(f"git log in {root} failed: {done.stderr.strip()[:300]}")
+    out = done.stdout
     seen, inside = [], False
     for rel in out.splitlines():
         if rel.startswith("@"):
@@ -82,22 +86,31 @@ def prompt(root, date):
                 break
             n += 1
             mine = [re.sub(r"\s*\(<.*?\)\s*$", "", f.split(": ", 1)[-1]) for f in faults if f.startswith(f"card {k} ")]
-            parts.append(f"===== /{os.path.dirname(rel)}/ card {k}; checker: {'; '.join(mine) or 'passed'}\n"
-                         f"{morning.text(card)[:MAX_CARD]}\n")
+            body = morning.text(card)
+            body = body[:MAX_CARD] + " [cut]" if len(body) > MAX_CARD else body
+            parts.append(f"===== /{os.path.dirname(rel)}/ card {k}; checker: {'; '.join(mine) or 'passed'}\n{body}\n")
     return "\n".join(parts) if n else ""
 
 
 def insert(page, answer):
-    """The morning page with the cleaned answer after its header; unchanged when the answer is not a section."""
-    fragment = morning.clean(answer)
-    if not re.search(r"<h2>", fragment) or "</header>" not in page:
+    """The morning page with the cleaned answer after its header; unchanged when the answer is not a section that
+    starts with its <h2>."""
+    # Checked before clean(): clean() puts loose text (an error, a refusal) in a section of its own.
+    if not re.fullmatch(r"\s*<section[^>]*>\s*<h2>.*</section>\s*", str(answer), re.S) or "</header>" not in page:
+        return page
+    fragment = morning.clean(answer).strip()
+    if "<h2>" not in fragment:
         return page
     return page.replace("</header>", "</header>\n" + fragment + "\n", 1)
 
 
 def main(argv):
     if len(argv) == 3 and argv[0] == "prompt" and morning.real_date(argv[2]):
-        text = prompt(argv[1], argv[2])
+        try:
+            text = prompt(argv[1], argv[2])
+        except RuntimeError as err:  # a broken content tree is not an empty week
+            print(f"report-card-score: {err}", file=sys.stderr)
+            return 4
         if not text:
             print(f"no decision cards in the week up to {argv[2]}", file=sys.stderr)
             return 3

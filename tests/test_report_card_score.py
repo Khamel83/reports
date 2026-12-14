@@ -56,6 +56,17 @@ class Score(unittest.TestCase):
         self.assertNotIn("onclick", out)
         self.assertLess(out.index("Decision cards"), out.index("rest"))
         self.assertEqual(cs.insert(page, "Error: no model"), page)
+        self.assertEqual(cs.insert(page, "<h2>Sorry</h2><p>I cannot score these cards.</p>"), page)  # no section
+
+    def test_long_cards_are_marked_cut(self):
+        self.put("demo/new/index.html", CARD.replace("</h3>", "</h3><p>" + "word " * 400 + "</p>"), "2026-12-13T10:00:00")
+        text = cs.prompt(self.root, "2026-12-14")
+        self.assertIn(" [cut]", text)
+        self.assertIn('"[cut]"', cs.PROMPT)  # and the scorer is told not to count what follows the cut
+
+    def test_git_failure_is_not_an_empty_week(self):
+        empty = tempfile.mkdtemp()
+        self.assertEqual(cs.main(["prompt", empty, "2026-12-14"]), 4)
 
 
 if __name__ == "__main__":
