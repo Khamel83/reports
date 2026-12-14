@@ -23,8 +23,8 @@ rewritten cards (R-49). Skill and rule text (Infra #3264): deployed on forge at 
 stuck chezmoi update (Infra #3265; lasting fix open). Mac, OCI and Homelab not checked.
 Replies to the 16 republished pages now push to pane wD:p1 (this session). If that pane is gone, each repo's session
 reads them with `bin/report-replies <repo> <slug>`. Open rewritten cards: janitor/bed-2026-12-05, infra/ci-weekly-2026-w50 (2),
-g2k/free-tiers (2). Left as they were: infra/downie-discovery (its records disagree), infra/delete-list-owner-talk and
-infra/recable-day-checklist (the infra storage session owns them), float/bed-2026-12-07 (owner to-dos, still valid). Next: R-47 rest, R-48 test set, R-51. Recheck: homepage "Needs you" lists 7 pages.
+g2k/free-tiers (2; answered and closed Dec 14 by the ledger, R-51). Left as they were: infra/downie-discovery (its records disagree), infra/delete-list-owner-talk and
+infra/recable-day-checklist (the infra storage session owns them), float/bed-2026-12-07 (owner to-dos, still valid). Next: R-47 rest, R-48 test set (R-51 done Dec 14). Recheck: homepage "Needs you" lists 7 pages.
 
 ## Bed night 2026-12-10 (Dec 9, 11:47 PM to Dec 10, about 12:30 AM PT)
 
