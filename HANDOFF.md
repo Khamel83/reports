@@ -11,10 +11,10 @@ showed "0 things need you" because main cannot read the new cards until #69 merg
 ## Shared loop plan 2026-12-13 (11:53 PM PT; answered 11:55 PM PT)
 Published https://reports.khamel.com/reports/plan-shared-loop/. Omar answered all three (CONTEXT.md, REPORTS-E8DQ):
 build the ledger (R-51), lost replies open an issue in the page's repo (R-47), weekly card score through G2K at a
-named threshold (R-52). Building: ledger and lost-reply issues in https://github.com/Khamel83/reports/pull/69, skill
+named threshold (R-52). Built: ledger and lost-reply issues in https://github.com/Khamel83/reports/pull/69, skill
 step in https://github.com/Khamel83/infra/pull/3272. Found: the skill publisher skipped the card check (fix: Infra
 #3269, open). Forge chezmoi update reconciled one-time at 11:50 PM PT, so Infra #3264 is live on forge (Infra #3265,
-lasting fix open). Next: merge and deploy #69 and #71.
+lasting fix open). #69 and #71 merged and deployed Dec 14, 5:25 to 5:27 AM PT (see the section above).
 
 ## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
 Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
