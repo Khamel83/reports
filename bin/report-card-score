@@ -59,14 +59,14 @@ def recent_pages(root, date, days=7):
     end = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=morning.PT) + timedelta(days=1)
     start = end - timedelta(days=days)
     # Dates are filtered here, not with --since: git stops its walk at the first older commit.
-    done = subprocess.run(["git", "-C", root, "log", "-n", "3000", "--format=@%ct %s", "--name-only"],
+    done = subprocess.run(["git", "-C", root, "log", "-n", "3000", "--format=%x00%ct %s", "--name-only"],
                           capture_output=True, text=True)
     if done.returncode != 0:
         raise RuntimeError(f"git log in {root} failed: {done.stderr.strip()[:300]}")
     out = done.stdout
     seen, inside = [], False
     for rel in out.splitlines():
-        if rel.startswith("@"):
+        if rel.startswith("\0"):  # a commit line; a path cannot hold a NUL
             stamp, _, subject = rel[1:].partition(" ")
             inside = start.timestamp() <= int(stamp) < end.timestamp() and not subject.startswith("restyle:")
         elif inside and NAME.match(rel) and rel not in seen and not rel.split("/")[1].startswith("morning-") \

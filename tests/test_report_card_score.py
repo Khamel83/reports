@@ -68,6 +68,11 @@ class Score(unittest.TestCase):
         self.assertIn(" [cut]", text)
         self.assertIn('"[cut]"', cs.PROMPT)  # and the scorer is told not to count what follows the cut
 
+    def test_path_that_starts_with_at_is_read(self):
+        self.put("@scope/x.txt", "x", "2026-12-13T09:00:00")
+        self.put("demo/new/index.html", CARD, "2026-12-13T10:00:00")
+        self.assertIn("/demo/new/ card 1", cs.prompt(self.root, "2026-12-14"))
+
     def test_git_failure_is_not_an_empty_week(self):
         empty = tempfile.mkdtemp()
         self.assertEqual(cs.main(["prompt", empty, "2026-12-14"]), 4)
