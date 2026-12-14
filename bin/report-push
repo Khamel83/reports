@@ -134,7 +134,8 @@ def reply_text(r):
 
 def open_issue(r, why=""):
     """A GitHub issue in the page's repo for a reply that no session took (owner, Dec 13, 2026: 'Issue in the page's
-    repo'). Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets no reply text."""
+    repo'). Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets no reply text
+    and no raw delivery error (it can echo the reply or host details); the error stays in this service's log."""
     repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
     ref = ref_for(repo, r.get("drop_id"))
     if not REPO_NAME.fullmatch(repo):  # a GitHub repo name only: no "/", "..", or leading "-"
@@ -149,7 +150,8 @@ def open_issue(r, why=""):
             return ""  # visibility unknown: try again later, never guess
         private = seen.stdout.strip() == "true"
         url = line(r.get("page_url"), 300) or f"https://reports.khamel.com/{repo}/{slug}/"
-        body = (f"Omar replied on {url} ({ref}), and no session took the reply in 10 minutes ({line(why, 200) or 'no reason given'}).\n\n"
+        reason = (line(why, 200) or "no reason given") if private else "see the report-push log on forge"
+        body = (f"Omar replied on {url} ({ref}), and no session took the reply in 10 minutes ({reason}).\n\n"
                 + (f"Reply:\n\n> {reply_text(r)}\n\n" if private else
                    "This repo is public, so the reply text is not copied here.\n\n")
                 + f"Read it on forge: `bin/report-replies {repo} {slug}` (reports repo). Act on it, then close this issue.")

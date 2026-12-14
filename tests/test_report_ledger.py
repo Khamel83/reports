@@ -49,6 +49,40 @@ class Ledger(unittest.TestCase):
         self.assertEqual(len(self.l.read(self.l.LEDGER, copy)), 1)  # the same row from two files counts once
 
 
+    def test_note_alone_is_not_an_answer(self):
+        rows = self.l.from_reply({"repo": "demo", "slug": "page", "drop_id": "d2", "answers": [
+            {"question": "Keep the demo widget?", "choice": "", "note": "explain the options first"}]})
+        self.assertEqual(rows, [])
+
+    def write_page(self, body):
+        with open(os.path.join(self.dir, "demo", "page", "index.html"), "w") as f:
+            f.write(body)
+
+    def test_a_card_asked_again_with_other_text_opens_again_and_a_restyle_does_not(self):
+        self.write_page('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
+                        '<dl class="brief"><dd data-f="now">It is on.</dd></dl></div></section>')
+        for row in self.l.from_reply({"repo": "demo", "slug": "page", "drop_id": "d3", "answers": [
+                {"question": "Keep the demo widget?", "choice": "A", "note": ""}]}):
+            self.l.append(row)
+        done = self.l.answered(self.l.read(self.l.LEDGER))
+        def closed(page):
+            (q, card), = self.l.cards(page)
+            return self.l.is_closed(done, "demo", "page", q, card)
+        self.assertTrue(closed('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
+                               '<dl class="brief"><dd data-f="now">It is on.</dd></dl></div></section>'))
+        self.assertTrue(closed('<section><div class="card ask" data-choices="A|B" id="c1"><h3 class="q">Keep the demo '
+                               'widget?</h3><dl class="brief"><dd data-f="now"><span>It is on.</span></dd></dl></div></section>'))
+        self.assertFalse(closed('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
+                                '<dl class="brief"><dd data-f="now">It is off now; asked again.</dd></dl></div></section>'))
+
+    def test_answer_to_a_page_that_cannot_be_read_closes_nothing(self):
+        os.remove(os.path.join(self.dir, "demo", "page", "index.html"))
+        rows = self.l.from_reply({"repo": "demo", "slug": "page", "drop_id": "d4", "answers": [
+            {"question": "Keep the demo widget?", "choice": "A", "note": ""}]})
+        self.assertEqual(rows[0]["card"], "")
+        done = self.l.answered(rows)
+        self.assertFalse(self.l.is_closed(done, "demo", "page", "Keep the demo widget?", ""))
+
     def test_lines_that_are_not_objects_are_skipped(self):
         with open(self.l.LEDGER, "w") as f:
             f.write('null\n[]\n"x"\n3\n{"key": "k", "source": "chat", "at": "2026-12-14T00:00:00"}\n')

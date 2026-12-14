@@ -55,12 +55,15 @@ class NeedsYou(unittest.TestCase):
         self.assertEqual(self.paths([row("/a/new/")]), ["/a/new/"])
 
     def test_answered_cards_leave_and_the_page_leaves_when_all_are_answered(self):
-        r = row("/a/new/", asks=("Pick one?", "Keep the demo widget?"))
-        one = {index.ledger.card_key("a", "new", "keep the  demo widget?"): {"answer": "Keep"}}
+        r = dict(row("/a/new/", asks=("Pick one?", "Keep the demo widget?")),
+                 cards={"Pick one?": "h1", "Keep the demo widget?": "h2"})
+        one = {index.ledger.card_key("a", "new", "keep the  demo widget?"): {"answer": "Keep", "card": "h2"}}
         out = index.needs_you([r], NOW, done=one)
         self.assertEqual(out[0]["asks"], ["Pick one?"])
-        both = dict(one, **{index.ledger.card_key("a", "new", "Pick one?"): {"answer": "A"}})
+        both = dict(one, **{index.ledger.card_key("a", "new", "Pick one?"): {"answer": "A", "card": "h1"}})
         self.assertEqual(index.needs_you([r], NOW, done=both), [])
+        asked_again = dict(r, cards={"Pick one?": "h1", "Keep the demo widget?": "h3"})  # same question, new card text
+        self.assertEqual(index.needs_you([asked_again], NOW, done=both)[0]["asks"], ["Keep the demo widget?"])
 
     def test_ledger_copy_in_the_content_tree_is_merged(self):
         os.environ["REPORTS_LEDGER"] = os.path.join(self.dir, "ledger.jsonl")

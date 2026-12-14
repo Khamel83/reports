@@ -81,7 +81,8 @@ class Build(unittest.TestCase):
         os.makedirs(os.path.join(self.root, "_"), exist_ok=True)
         key = rm.ledger.card_key("alpha", "bed-2026-11-25", "Keep the demo widget?")
         with open(os.path.join(self.root, "_", "decisions.jsonl"), "w") as h:
-            h.write(_json.dumps({"at": "2026-11-25T01:00:00+00:00", "key": key, "source": "chat", "answer": "A"}) + "\n")
+            h.write(_json.dumps({"at": "2026-11-25T01:00:00+00:00", "key": key, "source": "chat", "answer": "A",
+                                 "card": rm.ledger.cards(card)[1][1]}) + "\n")
             h.write(_json.dumps({"at": "2099-01-01T00:30:00", "key": "lost:naive", "source": "lost"}) + "\n")
             h.write(_json.dumps({"at": "2099-01-01T00:00:00+00:00", "key": "lost:x", "source": "lost", "repo": "alpha",
                                  "slug": "bed-2026-11-25", "issue": "https://github.com/Khamel83/alpha/issues/1"}) + "\n")

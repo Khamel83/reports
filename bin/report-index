@@ -104,7 +104,7 @@ def collect(root):
             lede = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lede.group(1)))).strip() if lede else ""
             first = re.match(r"(.+?[.!?])(\s|$)", lede)
             asks = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip() for a in ASK.findall(page)]
-            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page),
+            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page), cards=dict(ledger.cards(page)),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -198,10 +198,12 @@ def needs_you(rows, now=None, done=None):
             continue  # a morning page repeats other pages' asks; a newer bed night replaces older ones
         repo, slug = r["path"].strip("/").split("/")
         last = answers.get((repo, slug))
-        open_asks = [a for a in r["asks"] if ledger.card_key(repo, slug, a) not in done]
+        shown = r.get("cards", {})
+        open_asks = [a for a in r["asks"] if not ledger.is_closed(done, repo, slug, a, shown.get(a))]
         if open_asks and (now - r["when"]).days < NEEDS_DAYS and not (last and last >= r["when"]):
             out.append(dict(r, asks=open_asks,
-                            briefs=[b for b in r.get("briefs", []) if ledger.card_key(repo, slug, b["q"]) not in done]))
+                            briefs=[b for b in r.get("briefs", [])
+                                    if not ledger.is_closed(done, repo, slug, b["q"], shown.get(b["q"]))]))
     return out
 
 

@@ -45,8 +45,8 @@ class ReportPush(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.log = os.path.join(self.dir, "herdr.log")
         herdr = os.path.join(self.dir, "herdr")
-        with open(herdr, "w") as f:  # fake herdr: pane "gone" fails, any other pane records the prompt
-            f.write(f'#!/bin/sh\n[ "$3" = gone ] && exit 1\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
+        with open(herdr, "w") as f:  # fake herdr: pane "gone" fails and echoes the prompt, any other pane records it
+            f.write(f'#!/bin/sh\n[ "$3" = gone ] && {{ echo "failed: $4" >&2; exit 1; }}\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
         os.chmod(herdr, 0o755)
         self.gh_log = os.path.join(self.dir, "gh.log")  # every fake GitHub request, one line each
         for name, body in (("token", 'echo "token $*" >> {log}; echo tok'),
@@ -117,8 +117,9 @@ class ReportPush(unittest.TestCase):
         for t in range(0, 120, 5):
             self.push.step("x", self.state, t)
         issue = [c for c in self.gh_calls() if c.startswith("gh issue")][0]
-        self.assertNotIn("secret words", issue)
+        self.assertNotIn("secret words", issue)  # not even in the delivery error, which echoes the reply
         self.assertIn("public", issue)
+        self.assertIn("see the report-push log on forge", issue)
 
     def test_failed_issue_is_tried_again_later(self):
         flag = os.path.join(self.dir, "fail-once")

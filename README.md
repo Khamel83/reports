@@ -41,9 +41,11 @@ About line and recommendation.
 
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge
-(`~/.local/state/report-decisions.jsonl`), keyed by page and card question. `bin/report-push` writes each page reply's
+(`~/.local/state/report-decisions.jsonl`), keyed by page and card question, with a hash of the card's text. An answer closes the card only while the card text
+stays the same: a card asked again with new text opens again, and a restyle does not. Only an answer with a choice is
+recorded; a note alone leaves the card open. `bin/report-push` writes each page reply's
 card answers when the reply arrives, and a "lost" row plus a GitHub issue in the page's repo when no pane takes it
-within 10 minutes (the issue holds the reply text only for a private repo; a bare "Got it, keep going" gets no issue and no row). **When the owner answers a card in chat**,
+within 10 minutes (the issue holds the reply text and the delivery error only for a private repo; a bare "Got it, keep going" gets no issue and no row). **When the owner answers a card in chat**,
 the session records it: `bin/report-ledger decide <repo> <slug> "<part of the question>" "<answer>"`, and its repo's
 CONTEXT.md as usual. `bin/report-ledger list <repo> <slug>` shows each card and its answer. At each publish (any page, and the 5 AM morning report)
 `bin/report-index` merges the ledger into the content tree (`_/decisions.jsonl`), leaves answered cards off "Needs
