@@ -23,6 +23,20 @@ Public on purpose: this repo holds the rules, the look and the tools. It holds *
 
 Any model can write a plain HTML file, so any model can follow this. No model-specific format is used.
 
+## Decisions
+
+Owner decision, Dec 13, 2026: every decision must make sense from its card alone, on a phone, without the rest of
+the page, and the publisher refuses a page whose decision card lacks the required fields. A decision card is a
+`.card.ask` with `data-choices`. It holds the full question as its `h3` (with what it is about) and a
+`<dl class="brief">` with: **About**, **Why now**, one result for **each choice** (the `dt` is the exact choice
+label), **Recommended** (a choice and why), **No answer** (what happens if the owner does not answer) and **Undo**.
+Each field has at least 3 words; "unknown", "tbd" and "n/a" are not answers: find the fact before you ask. At most 12
+decision cards on a page. The exact markup is in `bin/report-check`; `bin/report-build` writes it from a `decision`
+block. `bin/report enqueue` and `publish` run the check on the submitted file before they save a snapshot: a refused
+page is not queued, the command exits 1 and names each card and missing field. Cards without `data-choices` (bed
+items, morning cards) are notices and are not checked. The homepage "Needs you" list shows each card's question,
+About line and recommendation.
+
 ## Publish
 
 ```sh

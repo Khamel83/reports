@@ -83,6 +83,8 @@ img,svg{max-width:100%;height:auto}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px 22px;margin:20px 0}
 .card h3:first-child{margin-top:0} .card>strong+p{margin-top:8px}
 .card p,.card li{max-width:none}
+.brief{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 0}.brief dt{font-weight:700;color:var(--accent)}.brief dd{margin:0}.brief dd[data-f="recommend"],.brief dt:has(+dd[data-f="recommend"]){color:var(--ink)}
+@media (max-width:520px){.brief{grid-template-columns:1fr;gap:2px}.brief dt{margin-top:8px}}
 .grid>*,.cols>*{margin:0}
 .verdict{border:2px solid var(--accent-fill);background:color-mix(in srgb,var(--accent-fill) 14%,var(--surface))}
 .ask{border:2px solid var(--hot);background:color-mix(in srgb,var(--hot) 9%,var(--surface))}

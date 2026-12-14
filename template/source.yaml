@@ -14,11 +14,19 @@ sections:
   - title: The answer
     blocks:
       - verdict: {title: Switch to batch, text: "Above 400 calls a day, batch costs less. The data below is fictional."}
+      # A decision must make sense from its card alone, on a phone (owner, Dec 13, 2026). Every field is required;
+      # "unknown" is not an answer. bin/report-check refuses a page whose card lacks one.
       - decision:
-          question: Switch transcripts to batch?
-          choices: [Switch to batch, Stay live]
+          question: Switch the transcript worker from live calls to batch calls?
+          about: The transcript worker, which sends about 600 model calls a day.
+          why_now: The cheaper batch price starts on Dec 15; live calls cost the old price until we switch.
+          choices:
+            - {label: Switch to batch, result: "Saves about $1.20 a day. Transcripts arrive up to 1 hour later."}
+            - {label: Stay live, result: "Costs stay at $3.60 a day. Transcripts arrive within a minute."}
           recommended: Switch to batch
-          why: Saves about $1.20 a day; results come up to 1 hour later.
+          why: Nobody reads a transcript within the hour, so the delay costs nothing.
+          if_no_answer: The worker stays on live calls.
+          undo: One setting in the worker; switching back takes effect on the next call.
   - title: Evidence
     blocks:
       - bars:

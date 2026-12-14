@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""report-check <page.html>  — refuse a decision card that cannot be answered from the card alone.
+
+Owner decision, Dec 13, 2026, 11:22 PM PT (reply REPORTS-HASM on reports/review-reports-2026-12-13, CONTEXT.md):
+every decision must make sense from its card alone, on a phone, and the publisher refuses a page whose decision card
+lacks the required fields. `bin/report-queue enqueue` runs this on the submitted file only, before it saves a snapshot,
+so a refused page is never queued. Restamps of other pages and retries of old snapshots are not checked.
+
+A decision card is a `<div class="card ask" data-choices="A|B">` (the same parser as bin/report-reply-box). Cards
+without data-choices are notices (bed items, morning cards) and are not checked. A decision card needs:
+
+  <h3>The question, with its object</h3>
+  <dl class="brief">
+    <dt>About</dt><dd data-f="about">What system or thing, in words the owner knows</dd>
+    <dt>Why now</dt><dd data-f="now">What waits on the answer</dd>
+    <dt>A</dt><dd data-f="choice">What happens after A</dd>    one for each choice; the dt is the exact choice label
+    <dt>Recommended</dt><dd data-f="recommend">The choice, and why</dd>
+    <dt>No answer</dt><dd data-f="none">What happens if the owner does not answer</dd>
+    <dt>Undo</dt><dd data-f="undo">How to undo it, or "cannot be undone" and what it costs</dd>
+  </dl>
+
+Every field has at least 3 words, and "unknown", "tbd", "n/a" are not answers: find the fact before you ask.
+`bin/report-build` writes this markup from a `decision` block. Exit 0 and no output when the page passes; exit 1 and
+one line per problem otherwise.
+"""
+import html
+import importlib.machinery
+import importlib.util
+import pathlib
+import re
+import sys
+
+_here = pathlib.Path(__file__).resolve().parent
+_loader = importlib.machinery.SourceFileLoader("report_reply_box", str(_here / "report-reply-box"))
+box = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_reply_box", _loader))
+_loader.exec_module(box)
+
+FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
+EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
+PAIR = re.compile(r"<dt\b[^>]*>(.*?)</dt>\s*<dd\b([^>]*)>(.*?)</dd>", re.S)
+
+
+def words(fragment):
+    return re.sub(r"\s+", " ", box.text_of(fragment)).strip()
+
+
+def cards(page):
+    """(question, choices, card html) for each decision card, in page order."""
+    page = box.OLD_ASK.sub("", page)
+    for found in box.ASK.finditer(page):
+        given = re.search(r'data-choices="([^"]*)"', found.group(1))
+        if not given:
+            continue
+        end = box.card_end(page, found.start())
+        card = page[found.start():end if end >= 0 else len(page)]
+        head = re.search(r"<h3[^>]*>(.*?)</h3>", card, re.S)
+        choices = [c.strip() for c in html.unescape(given.group(1)).split("|") if c.strip()]
+        yield (words(head.group(1)) if head else ""), choices, card
+
+
+def problems(page):
+    out = []
+    found = list(cards(page))
+    if len(found) > box.MAX_ASKS:
+        out.append(f"{len(found)} decision cards: at most {box.MAX_ASKS} get answer controls; split the page")
+    for n, (question, choices, card) in enumerate(found, 1):
+        name = f'card {n} "{question[:60]}"' if question else f"card {n}"
+        if len(question.split()) < 4:
+            out.append(f"{name}: the h3 must be the full question, with what it is about (4 or more words)")
+        if not 2 <= len(choices) <= 6:
+            out.append(f"{name}: data-choices needs 2 to 6 choices")
+        fields, results = {}, {}
+        for dt, attrs, dd in PAIR.findall(card):
+            f = re.search(r'data-f="([a-z]+)"', attrs)
+            if not f:
+                continue
+            if f.group(1) == "choice":
+                results[words(dt)] = words(dd)
+            else:
+                fields[f.group(1)] = words(dd)
+        for key, label in FIELDS:
+            value = fields.get(key, "")
+            if not value:
+                out.append(f'{name}: missing "{label}" (<dd data-f="{key}">)')
+            elif len(value.split()) < 3 or EMPTY.match(value):
+                out.append(f'{name}: "{label}" says too little ("{value[:40]}"); give the fact')
+        for choice in choices:
+            value = results.get(choice, "")
+            if not value:
+                out.append(f'{name}: no result for choice "{choice}" (<dt>{choice}</dt><dd data-f="choice">what happens</dd>)')
+            elif len(value.split()) < 3 or EMPTY.match(value):
+                out.append(f'{name}: result of "{choice}" says too little ("{value[:40]}")')
+        extra = sorted(set(results) - set(choices))
+        if extra:
+            out.append(f"{name}: result for {extra[0]!r}, which is not one of data-choices (labels must match exactly)")
+        rec = fields.get("recommend", "")
+        if rec and not any(c.lower() in rec.lower() for c in choices):
+            out.append(f'{name}: "Recommended" must name one of the choices')
+    return out
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: report-check <page.html>", file=sys.stderr)
+        return 2
+    found = problems(pathlib.Path(argv[1]).read_text(encoding="utf-8"))
+    for line in found:
+        print(f"report-check: {line}", file=sys.stderr)
+    if found:
+        print("report-check: refused. Each decision must make sense from its card alone (README, \"Decisions\").",
+              file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
