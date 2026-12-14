@@ -113,7 +113,26 @@ def gh(args, token, timeout=30):
 REPO_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 
 
-def open_issue(r):
+ACK = "Got it, keep going"  # the reply box's one-tap choice (bin/report-reply-box); it needs no action
+
+
+def no_action(r):
+    """A reply with no text, no answers and no choice but the one-tap "Got it": nothing to act on."""
+    return (not str(r.get("text") or "").strip() and not r.get("answers")
+            and str(r.get("choice") or "").strip() in ("", ACK))
+
+
+def reply_text(r):
+    """The whole reply on one line: the button choice, each card answer, and the text."""
+    parts = [f"(button: {line(r.get('choice'), 80)})"] if str(r.get("choice") or "").strip() else []
+    answers = r.get("answers") if isinstance(r.get("answers"), list) else []
+    parts += [f"{line(a.get('question'), 200)}: {line(' '.join(str(a.get(k) or '') for k in ('choice', 'note')), 300)}"
+              for a in answers if isinstance(a, dict)]
+    parts.append(line(r.get("text"), 3000))
+    return " | ".join(p for p in parts if p)[:4000]
+
+
+def open_issue(r, why=""):
     """A GitHub issue in the page's repo for a reply that no session took (owner, Dec 13, 2026: 'Issue in the page's
     repo'). Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets no reply text."""
     repo, slug = line(r.get("repo"), 64), line(r.get("slug"), 128)
@@ -130,8 +149,8 @@ def open_issue(r):
             return ""  # visibility unknown: try again later, never guess
         private = seen.stdout.strip() == "true"
         url = line(r.get("page_url"), 300) or f"https://reports.khamel.com/{repo}/{slug}/"
-        body = (f"Omar replied on {url} ({ref}), and no session took the reply in 10 minutes (the session that wrote the page was gone or busy).\n\n"
-                + (f"Reply:\n\n> {line(r.get('text'), 3000)}\n\n" if private else
+        body = (f"Omar replied on {url} ({ref}), and no session took the reply in 10 minutes ({line(why, 200) or 'no reason given'}).\n\n"
+                + (f"Reply:\n\n> {reply_text(r)}\n\n" if private else
                    "This repo is public, so the reply text is not copied here.\n\n")
                 + f"Read it on forge: `bin/report-replies {repo} {slug}` (reports repo). Act on it, then close this issue.")
         made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Owner reply waiting: {repo}/{slug} ({ref})",
@@ -146,35 +165,50 @@ ISSUE_TRIES = 12  # then the reply is recorded with no issue (the morning report
 
 
 def lost(state, r, why, now):
-    """Queue a reply that no session took: its issue is opened by the next step(), and tried again on failure."""
+    """Queue a reply that no session took: its issue is opened by the next step(), and tried again on failure.
+    A no-action reply (a bare "Got it, keep going") is only logged: no issue, no ledger row."""
+    if no_action(r):
+        print(f"no session took {r.get('drop_id')} (a 'Got it' with nothing to act on): {why}", flush=True)
+        return
     state.setdefault("lost", []).append({"reply": r, "why": why[:200], "tries": 0, "next": now})
     print(f"no session took {r.get('drop_id')}: {why}", flush=True)
 
 
 def settle_lost(state, now):
-    """Open the issue of each queued lost reply; on success, or after ISSUE_TRIES failures, write its ledger row.
-    A reply with no text and no answers (a bare "Got it, keep going") needs no action and gets no issue.
+    """Open the issue of each queued lost reply, then write its ledger row. Each item leaves the queue before its
+    ledger write, and keeps a created issue's URL, so a failed write never opens a second issue. After ISSUE_TRIES
+    failed tries the row is written with no issue (the morning report asks to send the reply again).
     GitHub: 3 requests a try; at most ISSUE_TRIES tries a lost reply."""
-    keep = []
-    for item in state.get("lost", []):
-        r = item["reply"]
-        if item["next"] > now:
-            keep.append(item)
-            continue
-        empty = not str(r.get("text") or "").strip() and not r.get("answers")
-        no_repo = not REPO_NAME.fullmatch(line(r.get("repo"), 64))  # no issue is possible: do not try again
-        issue = "" if empty or no_repo else open_issue(r)
-        item["tries"] += 1
-        if issue or empty or no_repo or item["tries"] >= ISSUE_TRIES:
-            ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""), key=f"lost:{r.get('drop_id')}",
-                               question="", answer=line(r.get("text"), 500), source="lost",
-                               ref=str(r.get("drop_id") or ""), issue=issue, why=item["why"]))
-            print(f"lost {r.get('drop_id')}: issue {issue or 'not opened'}", flush=True)
-        else:
-            item["next"] = now + ISSUE_RETRY
-            keep.append(item)
-            print(f"issue for {r.get('drop_id')} not opened (try {item['tries']}); next try in {ISSUE_RETRY} s", flush=True)
-    state["lost"] = keep
+    queue, state["lost"] = state.get("lost", []), []
+    for item in queue:
+        try:
+            r = item["reply"]
+            if item["next"] > now:
+                state["lost"].append(item)
+                continue
+            if not item.get("issue") and REPO_NAME.fullmatch(line(r.get("repo"), 64)):
+                item["issue"] = open_issue(r, item.get("why", ""))
+                item["tries"] += 1
+            done = item.get("issue") or item["tries"] >= ISSUE_TRIES or not REPO_NAME.fullmatch(line(r.get("repo"), 64))
+            if not done:
+                item["next"] = now + ISSUE_RETRY
+                state["lost"].append(item)
+                print(f"issue for {r.get('drop_id')} not opened (try {item['tries']}); next try in {ISSUE_RETRY} s",
+                      flush=True)
+                continue
+            try:
+                ledger.append(dict(repo=str(r.get("repo") or ""), slug=str(r.get("slug") or ""),
+                                   key=f"lost:{r.get('drop_id')}", question="", answer=reply_text(r)[:500],
+                                   source="lost", ref=str(r.get("drop_id") or ""), issue=item.get("issue", ""),
+                                   why=item.get("why", "")))
+            except Exception as err:  # noqa: BLE001  keep the item (and its issue URL): only the write is tried again
+                item["next"] = now + ISSUE_RETRY
+                state["lost"].append(item)
+                print(f"ledger write for lost {r.get('drop_id')} failed ({err}); tried again later", flush=True)
+                continue
+            print(f"lost {r.get('drop_id')}: issue {item.get('issue') or 'not opened'}", flush=True)
+        except Exception as err:  # noqa: BLE001  a bad item is logged and dropped; the rest go on
+            print(f"dropped a bad lost item ({type(err).__name__}: {err})", flush=True)
 
 
 def load():
@@ -216,12 +250,12 @@ def step(base, state, now):
         try:  # one bad reply is logged and dropped; it never blocks or repeats the others
             r = item["reply"]
             pane = where.get((r.get("repo"), r.get("slug")))
-            ok, why = deliver(pane, message(r)) if pane else (False, "no pane recorded for this page")
+            ok, why = deliver(pane, message(r)) if pane else (False, "no session is recorded for this page")
             if ok:
                 remember(ref_for(r.get("repo"), r.get("drop_id")), r)
                 pushed.append((pane, r.get("drop_id")))
                 print(f"pushed {r.get('drop_id')} to {pane}", flush=True)
-            elif now - item["since"] < RETRY and pane:
+            elif now - item["since"] < RETRY:  # a pane may be recorded later (a publish), or come back
                 keep.append(item)
             else:
                 lost(state, r, why, now)

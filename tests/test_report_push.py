@@ -154,7 +154,38 @@ class ReportPush(unittest.TestCase):
             self.push.step("x", self.state, t)
         self.assertEqual(self.gh_calls(), [])
         lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
-        self.assertEqual(len(lost), 2)
+        self.assertEqual([r["repo"] for r in lost], ["../x"])  # the empty reply needs no action: no row
+
+    def test_choice_only_reply_gets_an_issue_with_the_choice(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "")
+        self.inbox.content["d1"]["choice"] = "Drop it"
+        for t in range(0, 700, 5):
+            self.push.step("x", self.state, t)
+        issue = [c for c in self.gh_calls() if c.startswith("gh issue")][0]
+        self.assertIn("button: Drop it", issue)
+        self.assertIn("in 10 minutes", issue)
+
+    def test_failed_ledger_write_never_opens_a_second_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "words")
+        real, calls = self.push.ledger.append, []
+
+        def broken(row, path=None):
+            if row.get("source") == "lost" and not calls:
+                calls.append(1)
+                raise OSError("disk full")
+            return real(row, path)
+        self.push.ledger.append = broken
+        try:
+            for t in range(0, 600 + 2 * self.push.ISSUE_RETRY, 5):
+                self.push.step("x", self.state, t)
+        finally:
+            self.push.ledger.append = real
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("gh issue")]), 1)
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
 
     def test_message_is_one_printable_line(self):
         msg = self.push.message({"repo": "a", "slug": "b", "text": "yes\x1b[2J\x03\nno " + "x" * 5000, "choice": "Go\x04"})
@@ -187,10 +218,13 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(self.state["pending"], [])
         self.assertEqual(self.pushed(), [])
 
-    def test_page_without_origin_is_left_in_the_inbox(self):
+    def test_page_without_origin_waits_the_retry_time_then_is_lost(self):
         self.inbox.add("a", "nobody", "hi")
         self.push.step("x", self.state, 0)
+        self.assertEqual(len(self.state["pending"]), 1)  # a publish may record its session in the meantime
+        self.push.step("x", self.state, 61)
         self.assertEqual((self.pushed(), self.state["pending"]), ([], []))
+        self.assertEqual(len(self.gh_calls()), 3)  # then one issue
 
     def test_one_idle_hour_costs_720_inbox_requests(self):
         for n in range(720):  # one hour at the 5 s poll
