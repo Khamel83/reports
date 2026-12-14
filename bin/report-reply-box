@@ -106,12 +106,22 @@ def box(page, repo, slug):
     choices = [c.strip() for c in meta(page, "choices").split("|") if c.strip()][:6]
     buttons = "".join(f'<button class="choice" name="choice" value="{html.escape(cut(c, 80))}">{html.escape(cut(c, 80))}</button>'
                       for c in choices)
+    # One button per job (owner note, Dec 13, 2026: "Got it, keep going" and "Send" looked alike, and both sent the
+    # card answers). With decision cards there is one Send, named for what it sends; without them, Got it is the
+    # one-tap acknowledgement and Send sends the text.
+    asks = len(re.findall(r'<div class="card ask"[^>]*data-choices=', page))
+    if asks:
+        label = ('Anything else (optional). It goes with your answers.')
+        actions = f'{buttons}<button class="btn" name="choice" value="">Send {"answer" if asks == 1 else f"{min(asks, MAX_ASKS)} answers"}</button>'
+    else:
+        label = 'Anything else (optional). "Got it, keep going" tells the agent you read this; Send sends what you write.'
+        actions = (f'{buttons}<button class="choice" name="choice" value="{ACK}">{ACK}</button>'
+                   '<button class="btn" name="choice" value="">Send</button>')
     return (f'{START}\n<section class="reply" id="reply">\n<h2>Reply</h2>\n'
             f'<form method="post" action="/_/reply" id="reply-form">{hidden}\n'
-            '<label for="reply-text">Anything else (optional). Send also sends your answers in the decision cards above.</label>\n'
+            f'<label for="reply-text">{label}</label>\n'
             '<textarea id="reply-text" name="text" rows="4" maxlength="4000"></textarea>\n'
-            f'<div class="actions">{buttons}<button class="choice" name="choice" value="{ACK}">{ACK}</button>'
-            '<button class="btn" name="choice" value="">Send</button></div>\n'
+            f'<div class="actions">{actions}</div>\n'
             f'</form>\n{CHECK}</section>\n{END}\n')
 
 
