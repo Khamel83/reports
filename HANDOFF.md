@@ -1,7 +1,6 @@
 # Handoff
 ## Review 2026-12-13 (started 10:56 PM PT)
-Done: full review published at https://reports.khamel.com/reports/review-reports-2026-12-13/ (delivered, receipt
-d38f91e8f6cb4241b512388eea7426c8). Finding: keep the host; nothing to fork does the hard part; the decision card
+Done: full review published at https://reports.khamel.com/reports/review-reports-2026-12-13/ (delivered). Finding: keep the host; nothing to fork does the hard part; the decision card
 shape is the gap (R-46 to R-48). In flight: four owner decisions on that page; replies push to pane wD:p1.
 Next: when the answers come, build R-46 in a worktree. Recheck: `bin/report-replies reports review-reports-2026-12-13`.
 

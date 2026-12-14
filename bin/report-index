@@ -102,7 +102,7 @@ def collect(root):
             lede = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lede.group(1)))).strip() if lede else ""
             first = re.match(r"(.+?[.!?])(\s|$)", lede)
             asks = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip() for a in ASK.findall(page)]
-            rows.append(dict(asks=[a for a in asks if a],
+            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -137,6 +137,31 @@ def replied():
     return out
 
 
+BRIEF = re.compile(r'<dd data-f="(about|recommend)">(.*?)</dd>', re.S)
+
+
+def briefs(page):
+    """Question, about line and recommendation of each decision card in the card-alone format (bin/report-check)."""
+    out = []
+    for found in re.finditer(r'<div class="card ask" data-choices="[^"]*"><h3>(.*?)</h3>\s*<dl class="brief">(.*?)</dl>', page, re.S):
+        fields = {k: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", v))).strip() for k, v in BRIEF.findall(found.group(2))}
+        if fields.get("about") and fields.get("recommend"):
+            q = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", found.group(1)))).strip()
+            out.append(dict(q=q, about=fields["about"], rec=fields["recommend"]))
+    return out
+
+
+def ask_text(r):
+    """The homepage text of a page's open decisions: the whole brief when the cards have one (owner, Dec 13, 2026)."""
+    if r.get("briefs"):
+        parts = "".join(f'<p><b>{html.escape(b["q"])}</b> {html.escape(b["about"])} <i>Recommended: {html.escape(b["rec"])}</i></p>'
+                        for b in r["briefs"][:3])
+        more = len(r["briefs"]) - 3
+        return parts + (f"<p>and {more} more</p>" if more > 0 else "")
+    more = f" · and {len(r['asks']) - 3} more" if len(r["asks"]) > 3 else ""
+    return f'<p>{html.escape(" · ".join(r["asks"][:3]))}{more}</p>'
+
+
 def needs_you(rows, now=None):
     """Pages with open decision cards, newest first: changed in the last NEEDS_DAYS days, no reply since."""
     now = now or datetime.now(PT)
@@ -160,7 +185,7 @@ def needs_band(needs):
         return ""
     card = lambda r: (
         f'<div class="card ask"><h3><a href="{html.escape(r["path"])}">{html.escape(r["title"])}</a></h3>'
-        f'<p>{html.escape(" · ".join(r["asks"][:3]))}{" · and " + str(len(r["asks"]) - 3) + " more" if len(r["asks"]) > 3 else ""}</p>'
+        f'{ask_text(r)}'
         f'<p><small>{html.escape(r["repo"])} · {clock(r["when"])}</small></p></div>\n')
     cards = "".join(card(r) for r in needs[:SHOWN])
     if needs[SHOWN:]:  # the rest fold away, so the report list stays near the top
