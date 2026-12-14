@@ -1,4 +1,9 @@
 # Handoff
+## Shared loop plan 2026-12-14 (11:53 PM PT)
+Published https://reports.khamel.com/reports/plan-shared-loop/ with three owner decisions (ledger, lost replies,
+card scoring). Found: the skill publisher skipped the card check (fix: Infra #3269, open). Forge chezmoi update
+reconciled one-time (Infra #3265, lasting fix open). Next: when Omar answers, build R-51 per his picks.
+
 ## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
 Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
 (CONTEXT). Card-alone check and builder (#61), one Send button (#62), 16 old pages republished with closed or
