@@ -55,6 +55,16 @@ class ReplyBox(unittest.TestCase):
         page = box.apply('<head><!-- <meta name="report:choices" content="A|B"> --></head><main></main>', "infra", "x")
         self.assertNotIn('value="A"', page)  # only the always-there "Got it" button
 
+    def test_one_send_with_decisions_and_got_it_without(self):
+        plain = box.apply(PAGE, "infra", "pick-go")
+        self.assertIn(f'value="{box.ACK}"', plain)
+        self.assertIn('>Send</button>', plain)
+        cards = PAGE.replace("<h1>x</h1>", '<div class="card ask" data-choices="A|B"><h3>Q one</h3></div>'
+                             '<div class="card ask" data-choices="A|B"><h3>Q two</h3></div>')
+        page = box.apply(cards, "infra", "pick-go")
+        self.assertNotIn(f'value="{box.ACK}"', page)
+        self.assertIn('>Send 2 answers</button>', page)
+
     def test_each_decision_card_gets_its_own_answer(self):
         src = PAGE.replace("<h1>x</h1>", '<div class="card ask" data-choices="Keep|Drop &amp; go"><h3>Keep <b>it</b>?</h3>'
                            '<div class="cols"><p>a</p></div></div><div class="card ask"><h3>Second</h3><p>b</p></div>')
