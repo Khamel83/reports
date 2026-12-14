@@ -65,13 +65,41 @@ class Build(unittest.TestCase):
 
     def test_unreadable_ask_warns(self):
         import contextlib, io
-        self.put("alpha", "bed-2026-11-25", page() + '<div class="card ask" id="x"><h3>Hidden</h3></div>')
+        self.put("alpha", "bed-2026-11-25", page() + '<div class="card ask" id="x"><p>No heading</p></div>')
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             rows = rm.collect(self.root, "2026-11-25")
         self.assertEqual(rows[0]["asks"], [])
         self.assertIn("do not match the bed markup", err.getvalue())
         self.assertIn("Not counted: 1 ask cards or numbers in alpha", rm.render(rows, "2026-11-25"))
+
+    def test_decision_cards_count_and_answered_ones_leave(self):
+        import tempfile, json as _json
+        card = ('<div class="card ask" data-choices="A|B"><h3>Pick the demo plan now?</h3></div>'
+                '<div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3></div>')
+        self.put("alpha", "bed-2026-11-25", page() + card)
+        os.makedirs(os.path.join(self.root, "_"), exist_ok=True)
+        key = rm.ledger.card_key("alpha", "bed-2026-11-25", "Keep the demo widget?")
+        with open(os.path.join(self.root, "_", "decisions.jsonl"), "w") as h:
+            h.write(_json.dumps({"at": "2026-11-25T01:00:00+00:00", "key": key, "source": "chat", "answer": "A",
+                                 "card": rm.ledger.cards(card)[1][1]}) + "\n")
+            h.write(_json.dumps({"at": "2099-01-01T00:30:00", "key": "lost:naive", "source": "lost"}) + "\n")
+            h.write(_json.dumps({"at": "2099-01-01T00:00:00+00:00", "key": "lost:x", "source": "lost", "repo": "alpha",
+                                 "slug": "bed-2026-11-25", "issue": "https://github.com/Khamel83/alpha/issues/1"}) + "\n")
+        with tempfile.TemporaryDirectory() as empty:
+            old = rm.ledger.LEDGER
+            rm.ledger.LEDGER = os.path.join(empty, "none.jsonl")
+            try:
+                rows = rm.collect(self.root, "2026-11-25")
+                lost = rm.lost_replies(self.root, now=rm.datetime.fromisoformat("2099-01-01T01:00:00+00:00"))
+            finally:
+                rm.ledger.LEDGER = old
+        self.assertEqual(rows[0]["asks"], ["Pick the demo plan now?"])
+        self.assertEqual(rows[0]["unread"], 0)
+        self.assertEqual(len(lost), 2)  # a time with no offset counts as UTC
+        out = rm.render(rows, "2026-11-25", lost=lost)
+        self.assertIn("was not taken", out)
+        self.assertIn("https://github.com/Khamel83/alpha/issues/1", out)
 
     def test_meta_in_any_attribute_order(self):
         self.put("alpha", "bed-2026-11-25", "<meta content='bed' name='report:kind'>"

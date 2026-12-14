@@ -14,6 +14,7 @@ def load(state_dir, herdr):
     os.environ["HERDR_BIN"] = herdr
     os.environ["REPORT_PUSH_RETRY"] = "60"
     os.environ["REF_MAP"] = os.path.join(state_dir, "refs.jsonl")
+    os.environ["REPORTS_CONTENT_DIR"] = os.path.join(state_dir, "content")  # never the real content tree
     loader = importlib.machinery.SourceFileLoader("report_push", str(HERE / ".." / "bin" / "report-push"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_push", loader))
     loader.exec_module(mod)
@@ -45,9 +46,18 @@ class ReportPush(unittest.TestCase):
         self.dir = tempfile.mkdtemp()
         self.log = os.path.join(self.dir, "herdr.log")
         herdr = os.path.join(self.dir, "herdr")
-        with open(herdr, "w") as f:  # fake herdr: pane "gone" fails, any other pane records the prompt
-            f.write(f'#!/bin/sh\n[ "$3" = gone ] && exit 1\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
+        with open(herdr, "w") as f:  # fake herdr: pane "gone" fails and echoes the prompt, any other pane records it
+            f.write(f'#!/bin/sh\n[ "$3" = gone ] && {{ echo "failed: $4" >&2; exit 1; }}\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
         os.chmod(herdr, 0o755)
+        self.gh_log = os.path.join(self.dir, "gh.log")  # every fake GitHub request, one line each
+        for name, body in (("token", 'echo "token $*" >> {log}; echo tok'),
+                           ("gh", 'echo "gh $*" >> {log}; case "$1" in api) echo true;; issue) echo https://github.com/Khamel83/x/issues/9;; esac')):
+            path = os.path.join(self.dir, name)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + body.format(log=self.gh_log) + "\n")
+            os.chmod(path, 0o755)
+        os.environ["GITHUB_APP_TOKEN_BIN"] = os.path.join(self.dir, "token")
+        os.environ["GH_BIN"] = os.path.join(self.dir, "gh")
         self.push = load(self.dir, herdr)
         self.inbox = FakeInbox()
         self.push.replies.get = self.inbox.get
@@ -69,6 +79,115 @@ class ReportPush(unittest.TestCase):
         self.assertRegex(self.pushed()[0], r"^wD:p1\|REPORTS-[A-HJ-NP-Z2-9]{4}: Omar replied on https://r/reports/rethink/")
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)  # sent once
+
+    def gh_calls(self):
+        """One string per fake GitHub request (an issue body can have several lines)."""
+        text = open(self.gh_log).read() if os.path.exists(self.gh_log) else ""
+        calls = []
+        for row in text.splitlines():
+            if row.startswith(("token ", "gh ")):
+                calls.append(row)
+            elif calls:
+                calls[-1] += "\n" + row
+        return calls
+
+    def test_answers_go_in_the_ledger_and_a_lost_reply_opens_one_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "Decisions: ...")
+        self.inbox.content["d1"]["answers"] = [{"question": "Keep  the Demo widget?", "choice": "Keep it", "note": ""}]
+        self.push.step("x", self.state, 0)
+        rows = self.push.ledger.read(self.push.ledger.LEDGER)
+        self.assertEqual([r["source"] for r in rows], ["reply"])
+        self.assertEqual(rows[0]["key"], self.push.ledger.card_key("reports", "rethink", "keep the demo widget?"))
+        self.assertEqual(self.gh_calls(), [])  # no GitHub request while the reply is still pending
+        for t in range(5, 3600, 5):  # one simulated hour of polls
+            self.push.step("x", self.state, t)
+        calls = self.gh_calls()
+        self.assertEqual(len(calls), 3, calls)  # App token, repo visibility, issue: once, never again
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
+        issue = [c for c in calls if c.startswith("gh issue")][0]
+        self.assertIn("Decisions: ...", issue)  # the fake repo is private, so the text is in the issue
+
+    def test_public_repo_issue_has_no_reply_text(self):
+        with open(os.path.join(self.dir, "gh"), "w") as f:
+            f.write(f'#!/bin/sh\necho "gh $*" >> {self.gh_log}; case "$1" in api) echo false;; issue) echo u;; esac\n')
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "secret words")
+        for t in range(0, 120, 5):
+            self.push.step("x", self.state, t)
+        issue = [c for c in self.gh_calls() if c.startswith("gh issue")][0]
+        self.assertNotIn("secret words", issue)  # not even in the delivery error, which echoes the reply
+        self.assertIn("public", issue)
+        self.assertIn("see the report-push log on forge", issue)
+
+    def test_failed_issue_is_tried_again_later(self):
+        flag = os.path.join(self.dir, "fail-once")
+        open(flag, "w").close()
+        with open(os.path.join(self.dir, "token"), "w") as f:  # no token while the flag file exists
+            f.write(f'#!/bin/sh\necho "token $*" >> {self.gh_log}\nif [ -e {flag} ]; then rm {flag}; exit 1; fi\necho tok\n')
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "words")
+        for t in range(0, 600, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(len(self.gh_calls()), 1)  # the failed try only
+        self.assertEqual([r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"], [])
+        for t in range(600, 600 + self.push.ISSUE_RETRY + 10, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(len(self.gh_calls()), 4)  # then one full try: token, visibility, issue
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
+
+    def test_bad_answers_field_does_not_stop_other_replies(self):
+        self.origin("reports", "rethink", "wD:p1")
+        self.inbox.add("reports", "rethink", "one")
+        self.inbox.content["d1"]["answers"] = 7
+        self.inbox.add("reports", "rethink", "two")
+        self.push.step("x", self.state, 0)
+        self.assertEqual(len(self.pushed()), 2)
+
+    def test_empty_reply_and_bad_repo_open_no_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "")
+        self.inbox.add("../x", "rethink", "words")
+        self.origin("../x", "rethink", "gone")
+        for t in range(0, 120, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(self.gh_calls(), [])
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual([r["repo"] for r in lost], ["../x"])  # the empty reply needs no action: no row
+
+    def test_choice_only_reply_gets_an_issue_with_the_choice(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "")
+        self.inbox.content["d1"]["choice"] = "Drop it"
+        for t in range(0, 700, 5):
+            self.push.step("x", self.state, t)
+        issue = [c for c in self.gh_calls() if c.startswith("gh issue")][0]
+        self.assertIn("button: Drop it", issue)
+        self.assertIn("in 10 minutes", issue)
+
+    def test_failed_ledger_write_never_opens_a_second_issue(self):
+        self.origin("reports", "rethink", "gone")
+        self.inbox.add("reports", "rethink", "words")
+        real, calls = self.push.ledger.append, []
+
+        def broken(row, path=None):
+            if row.get("source") == "lost" and not calls:
+                calls.append(1)
+                raise OSError("disk full")
+            return real(row, path)
+        self.push.ledger.append = broken
+        try:
+            for t in range(0, 600 + 2 * self.push.ISSUE_RETRY, 5):
+                self.push.step("x", self.state, t)
+        finally:
+            self.push.ledger.append = real
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("gh issue")]), 1)
+        lost = [r for r in self.push.ledger.read(self.push.ledger.LEDGER) if r["source"] == "lost"]
+        self.assertEqual(len(lost), 1)
+        self.assertEqual(lost[0]["issue"], "https://github.com/Khamel83/x/issues/9")
 
     def test_message_is_one_printable_line(self):
         msg = self.push.message({"repo": "a", "slug": "b", "text": "yes\x1b[2J\x03\nno " + "x" * 5000, "choice": "Go\x04"})
@@ -101,10 +220,13 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(self.state["pending"], [])
         self.assertEqual(self.pushed(), [])
 
-    def test_page_without_origin_is_left_in_the_inbox(self):
+    def test_page_without_origin_waits_the_retry_time_then_is_lost(self):
         self.inbox.add("a", "nobody", "hi")
         self.push.step("x", self.state, 0)
+        self.assertEqual(len(self.state["pending"]), 1)  # a publish may record its session in the meantime
+        self.push.step("x", self.state, 61)
         self.assertEqual((self.pushed(), self.state["pending"]), ([], []))
+        self.assertEqual(len(self.gh_calls()), 3)  # then one issue
 
     def test_one_idle_hour_costs_720_inbox_requests(self):
         for n in range(720):  # one hour at the 5 s poll

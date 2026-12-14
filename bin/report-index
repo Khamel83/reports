@@ -14,6 +14,8 @@ A page without <meta name="report:summary"> shows the first sentence of its lede
 """
 import json
 import html
+import importlib.machinery
+import importlib.util
 import os
 import re
 import shutil
@@ -102,7 +104,7 @@ def collect(root):
             lede = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lede.group(1)))).strip() if lede else ""
             first = re.match(r"(.+?[.!?])(\s|$)", lede)
             asks = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip() for a in ASK.findall(page)]
-            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page),
+            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page), cards=dict(ledger.cards(page)),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -162,9 +164,30 @@ def ask_text(r):
     return f'<p>{html.escape(" · ".join(r["asks"][:3]))}{more}</p>'
 
 
-def needs_you(rows, now=None):
-    """Pages with open decision cards, newest first: changed in the last NEEDS_DAYS days, no reply since."""
+_lloader = importlib.machinery.SourceFileLoader("report_ledger", os.path.join(os.path.dirname(os.path.abspath(__file__)), "report-ledger"))
+ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_ledger", _lloader))
+_lloader.exec_module(ledger)
+
+
+def sync_ledger(root):
+    """Merge this host's decision ledger into the content tree's copy (_/decisions.jsonl), so a host without the
+    ledger reads the same answers (the morning job on forge reads both). Returns key -> answer row."""
+    copy = os.path.join(root, ledger.CONTENT_COPY)
+    rows = ledger.read(copy, ledger.LEDGER)
+    if rows:
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        tmp = copy + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as handle:
+            handle.writelines(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+        os.replace(tmp, copy)
+    return ledger.answered(rows)
+
+
+def needs_you(rows, now=None, done=None):
+    """Pages with open decision cards, newest first: changed in the last NEEDS_DAYS days, no reply since, and at least
+    one card the decision ledger does not show as answered (owner, Dec 13, 2026: an answer closes the card everywhere)."""
     now = now or datetime.now(PT)
+    done = done or {}
     answers = replied()
     out, newest_bed = [], {}
     for r in rows:  # rows are newest first
@@ -175,8 +198,12 @@ def needs_you(rows, now=None):
             continue  # a morning page repeats other pages' asks; a newer bed night replaces older ones
         repo, slug = r["path"].strip("/").split("/")
         last = answers.get((repo, slug))
-        if r["asks"] and (now - r["when"]).days < NEEDS_DAYS and not (last and last >= r["when"]):
-            out.append(r)
+        shown = r.get("cards", {})
+        open_asks = [a for a in r["asks"] if not ledger.is_closed(done, repo, slug, a, shown.get(a))]
+        if open_asks and (now - r["when"]).days < NEEDS_DAYS and not (last and last >= r["when"]):
+            out.append(dict(r, asks=open_asks,
+                            briefs=[b for b in r.get("briefs", [])
+                                    if not ledger.is_closed(done, repo, slug, b["q"], shown.get(b["q"]))]))
     return out
 
 
@@ -278,7 +305,7 @@ def main():
         shutil.copyfile(os.path.join(root, latest["path"].strip("/"), "index.html"), copy)
     elif os.path.exists(copy):  # no morning page left: no stale copy
         os.remove(copy)
-    needs = needs_you(rows)
+    needs = needs_you(rows, done=sync_ledger(root))
     for view, (_, target) in VIEWS.items():
         path = os.path.join(root, target)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
