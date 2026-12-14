@@ -57,6 +57,10 @@ class Score(unittest.TestCase):
         self.assertLess(out.index("Decision cards"), out.index("rest"))
         self.assertEqual(cs.insert(page, "Error: no model"), page)
         self.assertEqual(cs.insert(page, "<h2>Sorry</h2><p>I cannot score these cards.</p>"), page)  # no section
+        fenced = cs.insert(page, "Here it is:\n```html\n<section><h2>Decision cards this week</h2><p>2.</p></section>\n```")
+        self.assertIn("Decision cards this week", fenced)
+        self.assertNotIn("Here it is", fenced)
+        self.assertNotIn("```", fenced)
 
     def test_long_cards_are_marked_cut(self):
         self.put("demo/new/index.html", CARD.replace("</h3>", "</h3><p>" + "word " * 400 + "</p>"), "2026-12-13T10:00:00")

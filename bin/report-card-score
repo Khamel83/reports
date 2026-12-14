@@ -93,12 +93,14 @@ def prompt(root, date):
 
 
 def insert(page, answer):
-    """The morning page with the cleaned answer after its header; unchanged when the answer is not a section that
-    starts with its <h2>."""
-    # Checked before clean(): clean() puts loose text (an error, a refusal) in a section of its own.
-    if not re.fullmatch(r"\s*<section[^>]*>\s*<h2>.*</section>\s*", str(answer), re.S) or "</header>" not in page:
+    """The morning page with the answer's first section that starts with an <h2>, cleaned, after its header;
+    unchanged when the answer has no such section."""
+    # Found before clean(): clean() puts loose text (an error, a refusal) in a section of its own. Text around the
+    # section (a code fence, a line before it) is left out.
+    found = re.search(r"<section[^>]*>\s*<h2[^>]*>.*?</section>", str(answer), re.S)
+    if not found or "</header>" not in page:
         return page
-    fragment = morning.clean(answer).strip()
+    fragment = morning.clean(found.group(0)).strip()
     if "<h2>" not in fragment:
         return page
     return page.replace("</header>", "</header>\n" + fragment + "\n", 1)
