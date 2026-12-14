@@ -43,11 +43,11 @@ Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge
 (`~/.local/state/report-decisions.jsonl`), keyed by page and card question. `bin/report-push` writes each page reply's
 card answers when the reply arrives, and a "lost" row plus a GitHub issue in the page's repo when no pane takes it
-within 10 minutes (the issue holds the reply text only for a private repo). **When the owner answers a card in chat**,
+within 10 minutes (the issue holds the reply text only for a private repo; a reply with no text and no answers gets no issue). **When the owner answers a card in chat**,
 the session records it: `bin/report-ledger decide <repo> <slug> "<part of the question>" "<answer>"`, and its repo's
-CONTEXT.md as usual. `bin/report-ledger list <repo> <slug>` shows each card and its answer. At each publish
+CONTEXT.md as usual. `bin/report-ledger list <repo> <slug>` shows each card and its answer. At each publish (any page, and the 5 AM morning report)
 `bin/report-index` merges the ledger into the content tree (`_/decisions.jsonl`), leaves answered cards off "Needs
-you", and `bin/report-morning` (which runs on another host) drops answered asks and lists lost replies. GitHub cost:
+you", and `bin/report-morning` (5 AM PT on forge) drops answered asks and lists lost replies. GitHub cost:
 three requests per lost reply (App token, repo visibility, issue); none otherwise.
 
 ## Publish
