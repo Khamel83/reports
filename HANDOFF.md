@@ -1,8 +1,30 @@
 # Handoff
-## Review 2026-12-13 (started 10:56 PM PT)
-Done: full review published at https://reports.khamel.com/reports/review-reports-2026-12-13/ (delivered). Finding: keep the host; nothing to fork does the hard part; the decision card
-shape is the gap (R-46 to R-48). In flight: four owner decisions on that page; replies push to pane wD:p1.
-Next: when the answers come, build R-46 in a worktree. Recheck: `bin/report-replies reports review-reports-2026-12-13`.
+## Morning report off the Mac 2026-12-14 (12:01 AM PT)
+Owner: "Let's get whatever we can off the Mac. It should be running on Forge like everything else." The morning
+report now runs on forge (`bed-morning.timer`, 5:00 AM PT; Infra #3274, timer live before merge). Mac launchd unload:
+Infra host-step #3275. Other Mac jobs: sorted on Infra #3018 (comment Dec 14); live list asked in host-step #3276.
+First forge run: Dec 14, 5:00 to 5:02 AM PT, exit 0, published https://reports.khamel.com/morning/ (4 bed pages; it
+showed "0 things need you" because main cannot read the new cards until #69 merges). Infra #3274 merged.
+#69 (ledger), #71 (weekly card score) and Infra #3278 merged and deployed 5:25 to 5:27 AM PT. Morning page rebuilt
+5:30 AM PT: "3 things need you" and the W51 card score. Recheck: `journalctl --user -u bed-morning -n 30`, then open https://reports.khamel.com/morning/.
+
+## Shared loop plan 2026-12-13 (11:53 PM PT; answered 11:55 PM PT)
+Published https://reports.khamel.com/reports/plan-shared-loop/. Omar answered all three (CONTEXT.md, REPORTS-E8DQ):
+build the ledger (R-51), lost replies open an issue in the page's repo (R-47), weekly card score through G2K at a
+named threshold (R-52). Built: ledger and lost-reply issues in https://github.com/Khamel83/reports/pull/69, skill
+step in https://github.com/Khamel83/infra/pull/3272. Found: the skill publisher skipped the card check (fix: Infra
+#3269, open). Forge chezmoi update reconciled one-time at 11:50 PM PT, so Infra #3264 is live on forge (Infra #3265,
+lasting fix open). #69 and #71 merged and deployed Dec 14, 5:25 to 5:27 AM PT (see the section above).
+
+## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
+Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
+(CONTEXT). Card-alone check and builder (#61), one Send button (#62), 16 old pages republished with closed or
+rewritten cards (R-49). Skill and rule text (Infra #3264): deployed on forge at 11:50 PM PT, after a one-time fix of the
+stuck chezmoi update (Infra #3265; lasting fix open). Mac, OCI and Homelab not checked.
+Replies to the 16 republished pages now push to pane wD:p1 (this session). If that pane is gone, each repo's session
+reads them with `bin/report-replies <repo> <slug>`. Open rewritten cards: janitor/bed-2026-12-05, infra/ci-weekly-2026-w50 (2),
+g2k/free-tiers (2; answered and closed Dec 14 by the ledger, R-51). Left as they were: infra/downie-discovery (its records disagree), infra/delete-list-owner-talk and
+infra/recable-day-checklist (the infra storage session owns them), float/bed-2026-12-07 (owner to-dos, still valid). Next: R-47 rest, R-48 test set (R-51 done Dec 14). Recheck: homepage "Needs you" listed 7 pages on Dec 13; g2k/free-tiers left it on Dec 14, so expect 6 unless a new page came in.
 
 ## Bed night 2026-12-10 (Dec 9, 11:47 PM to Dec 10, about 12:30 AM PT)
 
