@@ -63,3 +63,9 @@ refuses a page whose decision card lacks the required fields; (3) rewrite the de
 the new format; (4) owner-facing pages go to reports.khamel.com only, also when a tool says to publish a claude.ai
 artifact. Owner note, same reply: on long reports he cannot tell "Got it, keep going" from "Send" (both send the same
 form today; R-47).
+
+Owner decisions, Dec 13, 2026, 11:55 PM PT (reply REPORTS-E8DQ on https://reports.khamel.com/reports/plan-shared-loop/):
+build the decision ledger (an answer on the page or in chat closes the card everywhere); a reply whose session is gone
+opens an issue in the page's repo; card quality is scored weekly in the morning report. Owner on the scoring: "Don't
+select the model. Select 'Use G2K' and select a specific threshold, and we'll select a model." Agents name a G2K
+quality threshold, never a model.

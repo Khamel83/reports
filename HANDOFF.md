@@ -1,14 +1,14 @@
 # Handoff
-## Shared loop plan 2026-12-14 (11:53 PM PT)
+## Shared loop plan 2026-12-13 (11:53 PM PT)
 Published https://reports.khamel.com/reports/plan-shared-loop/ with three owner decisions (ledger, lost replies,
 card scoring). Found: the skill publisher skipped the card check (fix: Infra #3269, open). Forge chezmoi update
-reconciled one-time (Infra #3265, lasting fix open). Next: when Omar answers, build R-51 per his picks.
+reconciled one-time at 11:50 PM PT, so Infra #3264 is live on forge (Infra #3265, lasting fix open). Next: when Omar answers, build R-51 per his picks.
 
 ## Review 2026-12-13 (10:56 PM to about 11:45 PM PT)
 Done and live: review https://reports.khamel.com/reports/review-reports-2026-12-13/; owner answered all four
 (CONTEXT). Card-alone check and builder (#61), one Send button (#62), 16 old pages republished with closed or
-rewritten cards (R-49). Merged but not deployed on forge: skill and rule text (Infra #3264), because chezmoi-update is
-blocked by local drift (Infra #3265).
+rewritten cards (R-49). Skill and rule text (Infra #3264): deployed on forge at 11:50 PM PT, after a one-time fix of the
+stuck chezmoi update (Infra #3265; lasting fix open). Mac, OCI and Homelab not checked.
 Replies to the 16 republished pages now push to pane wD:p1 (this session). If that pane is gone, each repo's session
 reads them with `bin/report-replies <repo> <slug>`. Open rewritten cards: janitor/bed-2026-12-05, infra/ci-weekly-2026-w50 (2),
 g2k/free-tiers (2). Left as they were: infra/downie-discovery (its records disagree), infra/delete-list-owner-talk and
