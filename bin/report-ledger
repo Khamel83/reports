@@ -49,9 +49,12 @@ def flat(markup):
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(markup or ""))).split())
 
 
+REPLY_BOX = re.compile(r"<!-- ask-answer -->.*?<!-- /ask-answer -->", re.S)  # bin/report-reply-box adds it
+
+
 def card_hash(question, body):
-    """The card's text (not its markup, so a restyle keeps it), hashed."""
-    return hashlib.sha256(f"{flat(question)}\n{flat(body)}".encode()).hexdigest()[:16]
+    """The card's own text, hashed: not its markup and not the reply box added at publish, so a restyle keeps it."""
+    return hashlib.sha256(f"{flat(question)}\n{flat(REPLY_BOX.sub(' ', body))}".encode()).hexdigest()[:16]
 
 
 def cards(page):

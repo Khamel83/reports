@@ -14,6 +14,7 @@ def load(state_dir, herdr):
     os.environ["HERDR_BIN"] = herdr
     os.environ["REPORT_PUSH_RETRY"] = "60"
     os.environ["REF_MAP"] = os.path.join(state_dir, "refs.jsonl")
+    os.environ["REPORTS_CONTENT_DIR"] = os.path.join(state_dir, "content")  # never the real content tree
     loader = importlib.machinery.SourceFileLoader("report_push", str(HERE / ".." / "bin" / "report-push"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_push", loader))
     loader.exec_module(mod)

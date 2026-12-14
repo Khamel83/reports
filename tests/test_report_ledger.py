@@ -70,6 +70,9 @@ class Ledger(unittest.TestCase):
             return self.l.is_closed(done, "demo", "page", q, card)
         self.assertTrue(closed('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
                                '<dl class="brief"><dd data-f="now">It is on.</dd></dl></div></section>'))
+        self.assertTrue(closed('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
+                               '<dl class="brief"><dd data-f="now">It is on.</dd></dl><!-- ask-answer --><label>A</label>'
+                               '<label>B</label><!-- /ask-answer --></div></section>'))  # the reply box added at publish
         self.assertTrue(closed('<section><div class="card ask" data-choices="A|B" id="c1"><h3 class="q">Keep the demo '
                                'widget?</h3><dl class="brief"><dd data-f="now"><span>It is on.</span></dd></dl></div></section>'))
         self.assertFalse(closed('<section><div class="card ask" data-choices="A|B"><h3>Keep the demo widget?</h3>'
