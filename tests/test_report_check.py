@@ -22,8 +22,17 @@ GOOD = ('<div class="card ask" data-choices="Keep it|Drop it"><h3>Keep the demo 
         '<dt>Undo</dt><dd data-f="undo">Add it back in one edit.</dd></dl></div>')
 
 
-def page(body):
-    return f'<html><head><meta name="report:kind" content="plan"></head><body><main>{body}</main></body></html>'
+def page(body, created="2026-12-01", kind="plan", extra=""):
+    """An old page by default (before THIN_FROM), so the card tests do not need a picture."""
+    return (f'<html><head><meta name="report:kind" content="{kind}"><meta name="report:created" content="{created}">'
+            f'{extra}</head><body><main>{body}</main></body></html>')
+
+
+BACKGROUND = ('<section data-part="background"><h2>Background</h2><p>' + "The worker turns each episode into text. " * 7
+              + "</p></section>")
+PICTURE = '<figure class="chart"><figcaption>Cost</figcaption><ul class="bars"><li style="--v:1"><span>a</span><b>1</b></li></ul></figure>'
+CHOICE = '<section data-part="decisions"><h2>Decisions</h2><div class="card choice"><h3>Raise the limit</h3></div></section>'
+NEW = "2026-12-16"
 
 
 class Check(unittest.TestCase):
@@ -52,6 +61,77 @@ class Check(unittest.TestCase):
 
     def test_more_cards_than_answer_controls(self):
         self.assertTrue(any("at most 12" in p for p in rc.problems(page(GOOD * 13))))
+
+    def test_old_page_with_nothing_passes_and_new_page_with_nothing_fails(self):
+        self.assertEqual(rc.problems(page("<p>Hi</p>", created="2026-12-15")), [])
+        text = "\n".join(rc.problems(page("<p>Hi</p>", created=NEW)))
+        for word in ("no picture", "no background section", "no decisions section"):
+            self.assertIn(word, text)
+        self.assertIn("(columns, bars, split, line, diagram, flow, timeline)", text)
+        self.assertIn("section part: background", text)
+        self.assertTrue(rc.problems(page("<p>Hi</p>", created="")))  # no or unreadable date: new
+        self.assertTrue(rc.problems(page("<p>Hi</p>", created="Dec 20, 2026")))
+
+    def test_full_new_page_passes(self):
+        self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
+
+    def test_each_missing_part_is_named(self):
+        full = PICTURE + BACKGROUND + CHOICE
+        for drop, word in ((PICTURE, "no picture"), (BACKGROUND, "no background"), (CHOICE, "no decisions")):
+            found = rc.problems(page(full.replace(drop, ""), created=NEW))
+            self.assertEqual(len(found), 1, found)
+            self.assertIn(word, found[0])
+        short = BACKGROUND.replace("The worker turns each episode into text. " * 7, "Too short.")
+        self.assertIn("no background", "\n".join(rc.problems(page(PICTURE + short + CHOICE, created=NEW))))
+        wrong = BACKGROUND.replace("background", "notes")
+        self.assertIn("no background", "\n".join(rc.problems(page(PICTURE + wrong + CHOICE, created=NEW))))
+
+    def test_what_counts_as_a_picture(self):
+        def thin(body):
+            return [p for p in rc.problems(page(body + BACKGROUND, created=NEW, kind="status")) if "picture" in p]
+        self.assertEqual(thin('<figure class="chart"><svg viewBox="0 0 1 1"></svg></figure>'), [])
+        self.assertEqual(thin('<svg role="img" aria-label="x"></svg>'), [])
+        self.assertEqual(thin('<div class="wide split"><i></i></div>'), [])
+        self.assertEqual(thin('<div class="flow"></div>'), [])
+        self.assertEqual(thin('<ol class="timeline"></ol>'), [])
+        self.assertTrue(thin('<svg viewBox="0 0 1 1"></svg>'))  # an icon is not a chart
+        self.assertTrue(thin('<ol class="steps"><li>x</li></ol><table><tr><td>1</td></tr></table><div class="stat">3</div>'))
+        self.assertTrue(thin("<style>.bars{}</style><script>var a='class=\"bars\"'</script>"))
+        self.assertTrue(thin('<div class="crossbars"></div>'))
+
+    def test_morning_is_exempt(self):
+        self.assertEqual(rc.problems(page("<p>Hi</p>", created=NEW, kind="morning")), [])
+
+    def test_decisions_in_each_of_the_three_ways(self):
+        base = PICTURE + BACKGROUND
+        def found(body, extra=""):
+            return [p for p in rc.problems(page(base + body, created=NEW, extra=extra)) if "decisions" in p]
+        self.assertTrue(found(""))
+        self.assertTrue(found(CHOICE.replace(' data-part="decisions"', "")))  # no part: not a decisions section
+        self.assertTrue(found('<section data-part="decisions"><h2>D</h2><p>Nothing yet.</p></section>'))
+        self.assertEqual(found(CHOICE), [])                                    # (a) a choices card in the section
+        self.assertEqual(found(GOOD), [])                                      # (b) a decision card anywhere
+        self.assertEqual(found("", '<meta name="report:decisions" content="none: this page only reports a status">'), [])  # (c)
+        self.assertTrue(found("", '<meta name="report:decisions" content="none: nothing">'))
+        self.assertTrue(found("", '<meta name="report:decisions" content="yes">'))
+        message = found("")[0]
+        for word in ("part: decisions", "decision card", "report:decisions"):
+            self.assertIn(word, message)
+
+    def test_status_needs_picture_and_background_but_not_decisions(self):
+        self.assertEqual(rc.problems(page(PICTURE + BACKGROUND, created=NEW, kind="status")), [])
+        self.assertTrue(rc.problems(page(BACKGROUND, created=NEW, kind="status")))
+
+    def test_enqueue_refuses_a_thin_new_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp, "page.html")
+            src.write_text(page("<p>Hi</p>", created=NEW))
+            env = dict(os.environ, REPORTS_SPOOL_DIR=str(pathlib.Path(tmp, "spool")))
+            run = subprocess.run([str(HERE / ".." / "bin" / "report-queue"), "enqueue", "demo", "x", str(src)],
+                                 env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn("no picture", run.stderr)
+            self.assertFalse(pathlib.Path(tmp, "spool", "pending").exists())
 
     def test_enqueue_refuses_before_any_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

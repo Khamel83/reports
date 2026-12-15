@@ -8,19 +8,31 @@ markup the reply box needs. A bad source stops with the path of the bad field, e
 Then publish the page as usual: publish.sh <repo> <slug> page.html. Example source: template/source.yaml.
 
 Blocks (one key each): text, note, verdict, decision, cards, steps, flow, timeline, bars, split, table, line, slider, code,
-columns, diagram, choices, side. Pictures: columns (vertical bars), diagram (boxes and arrows), side (a picture beside
+columns, diagram, choices, side. Section field part: background | decisions (writes data-part); top-level
+decisions: "none: <reason>" says a page has no decisions. The build stops when the page has no picture, no background
+section or, for a plan or finished work, no decisions (the publish check's rules; README "The publisher refuses"). Pictures: columns (vertical bars), diagram (boxes and arrows), side (a picture beside
 its text). choices lists decisions already made; decision asks the owner.
 Text fields take **bold**, `code` and [link](https://...). YAML needs PyYAML (the system python3 has it); JSON
 needs nothing.
 """
 import html
+import importlib.machinery
+import importlib.util
 import json
 import math
+import pathlib
 import re
 import sys
 
 KINDS = {"plan", "review", "status", "research", "report", "bed", "morning", "decision"}
 STATES = {"done", "now", "", None}
+
+
+# The builder runs the publish check's thin-page rules on its own output: the same function, not a copy.
+_loader = importlib.machinery.SourceFileLoader("report_check", str(pathlib.Path(__file__).resolve().parent / "report-check"))
+CHECK = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_check", _loader))
+_loader.exec_module(CHECK)
+PARTS = ("background", "decisions")
 
 
 class Bad(ValueError):
@@ -559,7 +571,7 @@ def b_choices(v, p):
                 ("Open", c.get("open"), "open")]
         dl = "".join(f"<dt>{label}</dt><dd>{fact(value, f'{q}.{key}')}</dd>" for label, value, key in rows
                      if value is not None or key in ("not_chosen", "why"))
-        out.append(f'<div class="card"><h3>{inline(s(c.get("title"), q + ".title", limit=200))}</h3>'
+        out.append(f'<div class="card choice"><h3>{inline(s(c.get("title"), q + ".title", limit=200))}</h3>'
                    f'<dl class="picks">{dl}</dl></div>')
     return f'<div class="grid">{"".join(out)}</div>'
 
@@ -792,8 +804,15 @@ def build(src):
         sec = obj(sec, q)
         blocks = [render(blk, f"{q}.blocks[{j}]")
                   for j, blk in enumerate(lst(sec.get("blocks"), q + ".blocks", 1, 30))]
-        sections.append(f'<section>\n<h2>{inline(s(sec.get("title"), q + ".title", limit=120))}</h2>\n'
+        part = sec.get("part")
+        need(part is None or part in PARTS, q + ".part", "must be one of: " + ", ".join(PARTS))
+        mark = f' data-part="{part}"' if part else ""
+        sections.append(f'<section{mark}>\n<h2>{inline(s(sec.get("title"), q + ".title", limit=120))}</h2>\n'
                         + "\n".join(blocks) + "\n</section>")
+    none = src.get("decisions")
+    if none is not None:  # "none: <reason>": this page has no decisions (DESIGN.md "The publisher refuses")
+        none = s(none, "decisions", limit=300)
+        need(re.fullmatch(r"none:\s*\S+(\s+\S+){2,}", none, re.I), "decisions", 'must be "none: " and a reason of 3 or more words')
     foot = src.get("footer")
     if isinstance(foot, dict):
         bits = [f"Written by {html.escape(s(foot.get('author'), 'footer.author', limit=120))} on {html.escape(date)}."]
@@ -809,8 +828,9 @@ def build(src):
     kicker = " · ".join(html.escape(x) for x in (repo, ticket, date) if x)
     meta = (f'<meta name="report:kind" content="{kind}"><meta name="report:repo" content="{html.escape(repo)}">'
             f'<meta name="report:ticket" content="{html.escape(ticket)}"><meta name="report:created" content="{html.escape(date)}">\n'
-            f'<meta name="report:summary" content="{html.escape(summary)}">\n<meta name="report:source" content="report-build">')
-    return f"""<!doctype html>
+            f'<meta name="report:summary" content="{html.escape(summary)}">\n<meta name="report:source" content="report-build">'
+            + (f'\n<meta name="report:decisions" content="{html.escape(none)}">' if none else ""))
+    page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{html.escape(title)}</title>
 {meta}
@@ -826,6 +846,9 @@ def build(src):
 <footer class="meta">{foot}</footer>
 {slider_script()}</main></body></html>
 """
+    thin = CHECK.thin_problems(page, always=True)  # whatever the date: an agent learns here, not at publish
+    need(not thin, "page", "too thin to publish: " + "; ".join(thin))
+    return page
 
 
 def load(path):

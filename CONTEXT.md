@@ -75,4 +75,7 @@ mechanism and the reasons (facts alone do not pass); is written for a cold read 
 report with the option turned down, the reason and the undo; pictures carry the page; a repeating log or status loop is
 not a report. The answer fits one screen and nothing else is capped: length follows the subject. The bar is the page he
 called "much better" (11:36 AM PT), https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/, now
-`template/finished-work.yaml` (R-53). A publish check that refuses thin pages is not built: it waits for his decision (R-54).
+`template/finished-work.yaml` (R-53). 
+Owner decision, Dec 15, 2026, 11:54 AM PT (reports session, "yes to both"): the publisher refuses a new page with no picture,
+no background section, or (for a plan or finished work) no decisions section; a stop-hook rule in Infra is the second part
+(R-54). The check is in `bin/report-check` (`THIN_FROM` 2026-12-16; kind `morning` exempt; rules in README "The publisher refuses").

@@ -23,14 +23,15 @@ DECISION = {"question": "Pick a demo plan now?", "about": "The demo plan for the
 
 SRC = {"kind": "plan", "repo": "demo", "ticket": "T", "date": "Dec 10, 2026", "title": "A <title>",
        "summary": "One answer.", "stats": [{"n": 3, "label": "a"}, {"n": "$1", "label": "b"}],
-       "sections": [{"title": "S", "blocks": [
+       "sections": [{"title": "S", "part": "background", "blocks": [
            {"text": "Plain **bold** [link](https://example.com) <script>"},
            {"decision": DECISION},
            {"bars": {"title": "Cost", "unit": "$", "items": [{"label": "x", "value": 2}, {"label": "y", "value": 4}]}},
            {"slider": {"label": "Calls", "name": "calls", "min": 0, "max": 10, "value": 5,
                        "show": "max(0, calls * 2 - 3)", "readout": "Saves {} a day"}},
            {"line": {"title": "Trend", "points": [["a", 1], ["b", 3]], "target": 2}},
-           {"steps": [{"text": "One", "state": "done"}, "Two"]}]}],
+           {"steps": [{"text": "One", "state": "done"}, "Two"]},
+           {"text": "The demo worker turns each episode into text. " * 6}]}],
        "footer": {"author": "Claude", "unverified": ["x"]}}
 
 
@@ -53,6 +54,7 @@ class Build(unittest.TestCase):
         self.assertIn('&lt;script&gt;', page)
         self.assertIn('<div class="card ask" data-choices="B|A"><h3>Pick a demo plan now?</h3><dl class="brief">', page)  # recommended first
         self.assertEqual(rc.problems(page), [])  # the builder's card passes the publish check
+        self.assertIn('<section data-part="background">', page)
         self.assertIn("<b>$4</b>", page)
         self.assertIn('id="s1-out">Saves <b>7</b> a day', page)  # 5*2-3, the first value in the markup
         self.assertIn("v=>Math.max(0.0, v * 2.0 - 3.0)", page)
@@ -61,14 +63,15 @@ class Build(unittest.TestCase):
 
     def test_no_slider_no_script(self):
         src = copy.deepcopy(SRC)
-        src["sections"][0]["blocks"] = [{"text": "x"}]
+        src["sections"][0]["blocks"] = [{"text": "x"}, {"decision": DECISION}, {"bars": SRC["sections"][0]["blocks"][2]["bars"]},
+                                        {"text": "The demo worker turns each episode into text. " * 6}]
         self.assertNotIn("<script", rb.build(src))
 
     def test_errors_name_the_bad_field(self):
         self.bad(lambda s: s.update(kind="memo"), "kind")
         self.bad(lambda s: s["sections"][0]["blocks"][2]["bars"]["items"][1].update(value="4"),
                  "sections[0].blocks[2].bars.items[1].value")
-        self.bad(lambda s: s["sections"][0]["blocks"].append({"chart": {}}), "sections[0].blocks[6]")
+        self.bad(lambda s: s["sections"][0]["blocks"].append({"chart": {}}), "sections[0].blocks[7]")
         self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(recommended="C"),
                  "sections[0].blocks[1].decision.recommended")
         self.bad(lambda s: s["sections"][0]["blocks"][1]["decision"].update(choices=["A", "B"]),
@@ -137,7 +140,11 @@ CHOICES = [{"title": "Raise the limit", "not_chosen": "Turn off live watching.",
 class Visual(unittest.TestCase):
     def page(self, *blocks):
         src = copy.deepcopy(SRC)
-        src["sections"] = [{"title": "S", "blocks": list(blocks)}]
+        src["kind"] = "status"  # a status page needs a picture and a background, not decisions
+        src["sections"] = [{"title": "S", "blocks": list(blocks)},
+                           {"title": "B", "part": "background", "blocks": [
+                               {"text": "The demo worker turns each episode into text. " * 6},
+                               {"bars": {"title": "Cost", "items": [{"label": "x", "value": 2}]}}]}]
         return rb.build(src)
 
     def bad(self, block, path):
@@ -206,7 +213,7 @@ class Visual(unittest.TestCase):
     def test_choices_build_as_cards_with_a_dl_and_one_style_block(self):
         page = self.page({"choices": CHOICES})
         self.assertEqual(page.count("<style>"), 1)
-        self.assertIn('<div class="card"><h3>Raise the limit</h3><dl class="picks">', page)
+        self.assertIn('<div class="card choice"><h3>Raise the limit</h3><dl class="picks">', page)
         self.assertIn("<dt>Not chosen</dt><dd>Turn off live watching.</dd><dt>Why</dt>", page)
         self.assertIn("<dt>Undo</dt>", page)
         self.assertNotIn("data-choices", page)  # a decision already made does not ask the owner
@@ -250,6 +257,50 @@ class Visual(unittest.TestCase):
         self.assertEqual(page.count("<style>"), 2)  # the hue and the visual blocks
         self.assertEqual(page.count("<svg"), 2)
         self.assertEqual(rc.problems(page), [])
+
+
+class Thin(unittest.TestCase):
+    """Parts, the decisions meta tag and the thin-page check (owner decision, Dec 15, 2026; bin/report-check)."""
+    bad = Build.bad
+
+    def test_part_writes_data_part_and_a_bad_part_names_the_path(self):
+        page = rb.build(copy.deepcopy(SRC))
+        self.assertEqual(page.count("<section data-part="), 1)
+        self.assertIn('<section data-part="background">', page)
+        src = copy.deepcopy(SRC)
+        src["sections"].append({"title": "D", "part": "decisions", "blocks": [{"text": "x"}]})
+        self.assertIn('<section data-part="decisions">', rb.build(src))
+        self.bad(lambda s: s["sections"][0].update(part="notes"), "sections[0].part")
+
+    def test_decisions_none_writes_the_meta_tag_and_is_validated(self):
+        src = copy.deepcopy(SRC)
+        src["kind"], src["decisions"] = "status", "none: this page only reports a status"
+        src["sections"][0]["blocks"] = [b for b in src["sections"][0]["blocks"] if "decision" not in b]
+        self.assertIn('<meta name="report:decisions" content="none: this page only reports a status">', rb.build(src))
+        self.bad(lambda s: s.update(decisions="none: no"), "decisions")
+        self.bad(lambda s: s.update(decisions="yes"), "decisions")
+
+    def test_builder_refuses_a_thin_source_whatever_its_date(self):
+        def thin(change, word):
+            src = copy.deepcopy(SRC)
+            src["date"] = "2026-12-01"  # an old date: the builder still checks
+            change(src)
+            with self.assertRaises(rb.Bad) as err:
+                rb.build(src)
+            self.assertIn(word, str(err.exception))
+        thin(lambda s: s["sections"][0].update(blocks=[b for b in s["sections"][0]["blocks"] if not {"bars", "line"} & set(b)]),
+             "no picture")
+        thin(lambda s: s["sections"][0].pop("part"), "no background section")
+        thin(lambda s: (s.update(kind="review"), s["sections"][0]["blocks"].remove({"decision": DECISION})), "no decisions section")
+
+    def test_every_template_source_builds(self):
+        try:
+            sources = sorted((HERE / ".." / "template").glob("*.yaml"))
+            self.assertTrue(sources)
+            for path in sources:
+                rb.build(rb.load(str(path)))
+        except SystemExit:
+            self.skipTest("no PyYAML in this python")
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ reason and the undo; pictures carry the page (charts, diagrams); a repeating log
 answer fits one screen; below that there is no length limit. The bar is
 `template/finished-work.yaml` (the accepted page, as a builder source). Blocks `columns` (vertical bars), `diagram`
 (boxes and arrows, one or two panels), `choices` (decisions made) and `side` (picture beside text) build it:
-`bin/report-build template/finished-work.yaml -o page.html`. The detail is in `DESIGN.md`. No check refuses a thin page yet.
+`bin/report-build template/finished-work.yaml -o page.html`. The detail is in `DESIGN.md`. A new page with no picture, no background or no decisions is refused ("The publisher refuses").
 
 ## Decisions
 
@@ -46,6 +46,28 @@ block. `bin/report enqueue` and `publish` run the check on the submitted file be
 page is not queued, the command exits 1 and names each card and missing field. Cards without `data-choices` (bed
 items, morning cards) are notices and are not checked. The homepage "Needs you" list shows each card's question,
 About line and recommendation.
+
+## The publisher refuses
+
+Owner decision (Omar), Dec 15, 2026, 11:54 AM PT, in the reports session: "yes to both" to "The publisher refuses a new
+page with no picture, no background section, or (for a plan or finished work) no decisions section". Why: pages were
+thin (19 of 224 had any chart) and advice in the rules did not work. `bin/report-check` runs at `enqueue` and
+`publish` and refuses the page; `bin/report-build` runs the same function and stops the build.
+
+1. **Picture.** One of: an `<svg>` inside `<figure class="chart">` or with `role="img"`, or an element with class
+   `bars`, `split`, `flow` or `timeline`. Builder blocks: `columns`, `bars`, `split`, `line`, `diagram`, `flow`,
+   `timeline`. Steps, tables and stat tiles do not count.
+2. **Background.** `<section data-part="background">` with 40 words or more: what the thing is and why this happened,
+   for a reader who did not watch the session. Builder: `part: background` on the section.
+3. **Decisions**, only for kinds `plan`, `done`, `bed`, `review`, `decision`. One of: (a) `<section data-part="decisions">`
+   that holds a `<div class="card choice">` (builder block `choices`) or a decision card; (b) any decision card on
+   the page; (c) `<meta name="report:decisions" content="none: reason of 3 or more words">` (builder top-level
+   `decisions: "none: <reason>"`). Builder: `part: decisions` on the section.
+
+Applies to a new page: `report:created` is 2026-12-16 or later, or missing or unreadable. The builder always applies it.
+Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_FROM` to a far date (for example
+"2999-01-01"); the builder check goes with it only if you also remove the `thin_problems` call in `bin/report-build`.
+Record the change in CONTEXT.md.
 
 ## Decision ledger
 

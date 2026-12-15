@@ -3,12 +3,14 @@
 <title>When does batch processing pay off?</title><meta name="report:kind" content="comparison"><meta name="report:summary" content="Compare two processing methods as the batch size changes."><link rel="stylesheet" href="/_/tokens.css"></head>
 <body><main class="reading" data-layout="comparison">
 <header class="reading-header"><p class="kicker">Decision study · Illustrative data</p><h1>When does a batch pay off?</h1><p class="lede">For seven items, either method takes 14 minutes. Above seven, a single batch saves time.</p></header>
+<section data-part="background"><h2>Background</h2><p>A team can process items one at a time or in one batch. One at a time has no set-up cost but each item takes longer. A batch has a fixed set-up cost and then each item is quick. The numbers here are fictional. They show where the two methods cost the same time and why that point matters when the workload changes.</p></section>
 <section><h2>Change the workload</h2>
 <p>Processing items one by one takes two minutes each. A batch takes seven minutes to set up, then one minute per item.</p>
 <div class="scenario">
 <label for="items">Items to process · <output id="count" for="items">12</output></label>
 <input type="range" id="items" min="1" max="30" value="12" step="1" disabled>
 <noscript><p>The chart shows a 12-item workload.</p></noscript>
+<figure class="chart"><figcaption>Processing time at 12 items <small>Fictional data</small></figcaption><ul class="bars"><li class="mute" style="--v:1"><span>One by one</span><b>24 min</b></li><li style="--v:.79"><span>One batch</span><b>19 min</b></li></ul></figure>
 <figure><figcaption>Processing time in minutes · shared scale, 0–60</figcaption>
 <p>One by one · <output id="single">24 min</output><meter aria-label="One by one, minutes" id="single-bar" min="0" max="60" value="24">24</meter></p>
 <p>One batch · <output id="batch">19 min</output><meter aria-label="One batch, minutes" id="batch-bar" min="0" max="60" value="19">19</meter></p>

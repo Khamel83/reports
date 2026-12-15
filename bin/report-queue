@@ -118,7 +118,7 @@ def decision_problems(page):
     loader = SourceFileLoader("report_check", str(Path(__file__).resolve().parent / "report-check"))
     module = module_from_spec(spec_from_loader("report_check", loader))
     loader.exec_module(module)
-    return module.problems(page)
+    return module.card_problems(page), module.thin_problems(page)
 
 
 def enqueue(args):
@@ -135,10 +135,15 @@ def enqueue(args):
     data = Path(source).read_bytes()
     digest = hashlib.sha256(data).hexdigest()
     if not (pending_path.exists() or receipt.exists()):
-        refused = decision_problems(data.decode("utf-8", "replace"))
-        if refused:  # before any snapshot: a refused page is never queued (bin/report-check, owner Dec 13, 2026)
-            raise ValueError("decision cards are incomplete:\n  " + "\n  ".join(refused)
+        cards_bad, thin = decision_problems(data.decode("utf-8", "replace"))
+        # before any snapshot: a refused page is never queued (bin/report-check; owner Dec 13 and Dec 15, 2026)
+        if cards_bad:
+            raise ValueError("decision cards are incomplete:\n  " + "\n  ".join(cards_bad + thin)
                              + "\nEach decision must make sense from its card alone (README, \"Decisions\").")
+        if thin:
+            raise ValueError("the page is thin:\n  " + "\n  ".join(thin)
+                             + "\nA new page needs a picture, a background section and, for a plan or finished work, "
+                               "decisions (README, \"The publisher refuses\").")
     with open(lock_path(), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if pending_path.exists() or receipt.exists():
