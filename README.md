@@ -69,6 +69,8 @@ Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set 
 "2999-01-01"); the builder check goes with it only if you also remove the `thin_problems` call in `bin/report-build`.
 Record the change in CONTEXT.md.
 
+A slug that was delivered before the start day still republishes without these rules (`published_before` in `bin/report-queue`), so a job that updates one old page keeps working until its owner changes it. Kind `report` needs decisions too: finished work uses it.
+
 ## Decision ledger
 
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone

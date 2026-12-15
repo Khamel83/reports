@@ -133,6 +133,23 @@ class Check(unittest.TestCase):
             self.assertIn("no picture", run.stderr)
             self.assertFalse(pathlib.Path(tmp, "spool", "pending").exists())
 
+    def test_enqueue_lets_a_slug_from_before_the_rules_republish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp, "page.html")
+            src.write_text(page("<p>Hi</p>", created=NEW))
+            delivered = pathlib.Path(tmp, "spool", "delivered")
+            delivered.mkdir(parents=True)
+            (delivered / ("a" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "x", "created_pt": "2026-12-01T10:00:00-08:00"}')
+            (delivered / ("b" * 32 + ".json")).write_text("not json")
+            env = dict(os.environ, REPORTS_SPOOL_DIR=str(pathlib.Path(tmp, "spool")))
+            queue = str(HERE / ".." / "bin" / "report-queue")
+            other = subprocess.run([queue, "enqueue", "demo", "y", str(src)], env=env, capture_output=True, text=True)
+            self.assertEqual(other.returncode, 1)  # another slug is new: refused
+            self.assertIn("no picture", other.stderr)
+            same = subprocess.run([queue, "enqueue", "demo", "x", str(src)], env=env, capture_output=True, text=True)
+            self.assertNotIn("the page is thin", same.stderr)
+
     def test_enqueue_refuses_before_any_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             src = pathlib.Path(tmp, "page.html")

@@ -51,7 +51,7 @@ _loader.exec_module(box)
 
 THIN_FROM = "2026-12-16"  # pages created on or after this day must pass the thin-page rules; set far ahead to turn off
 EXEMPT_KINDS = {"morning"}  # the morning report is made by a job from other reports; it has no picture or background of its own
-NEEDS_DECISIONS = {"plan", "done", "bed", "review", "decision"}
+NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "report" is the kind finished work uses
 BACKGROUND_WORDS = 40
 FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
 EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
