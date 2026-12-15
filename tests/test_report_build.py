@@ -117,5 +117,140 @@ class Build(unittest.TestCase):
         self.assertIn("report:kind", rb.build(src))
 
 
+COLUMNS = {"title": "Used space", "source": "GB, from `df`", "max": {"value": 100, "label": "100 full"},
+           "target": {"value": 60, "label": "alarm 60"},
+           "items": [{"label": "Start", "value": 80, "state": "old"}, {"label": "Old images", "value": 50},
+                     {"label": "After", "value": 40, "state": "planned"}]}
+DIAGRAM = {"title": "Before and after", "panels": [
+    {"title": "Before", "left": [{"id": "a", "label": "App"}, {"id": "b", "label": "Backup", "note": "checks it"}],
+     "right": [{"label": "Main disk", "items": [{"id": "f", "label": "Folder", "note": "18 GB", "state": "bad"}]},
+               {"label": "SSD", "note": "not used"}],
+     "arrows": [{"from": "a", "to": "f"}, {"from": "b", "to": "f"}]},
+    {"title": "After", "left": [{"id": "a", "label": "App"}],
+     "right": [{"label": "Main disk", "items": [{"id": "f", "label": "Folder", "state": "empty"}]},
+               {"label": "SSD", "items": [{"id": "d", "label": "Data", "state": "good"}]}],
+     "arrows": [{"from": "a", "to": "f"}, {"from": "f", "to": "d", "label": "mount", "note": "each start"}]}]}
+CHOICES = [{"title": "Raise the limit", "not_chosen": "Turn off live watching.", "why": "That delays new media.",
+            "undo": "Delete one settings file."}]
+
+
+class Visual(unittest.TestCase):
+    def page(self, *blocks):
+        src = copy.deepcopy(SRC)
+        src["sections"] = [{"title": "S", "blocks": list(blocks)}]
+        return rb.build(src)
+
+    def bad(self, block, path):
+        with self.assertRaises(rb.Bad) as err:
+            self.page(block)
+        self.assertTrue(str(err.exception).startswith(path), str(err.exception))
+
+    def test_columns_build_with_aria_label_and_one_style_block(self):
+        page = self.page({"columns": COLUMNS}, {"columns": COLUMNS})
+        self.assertEqual(page.count("<style>"), 1)  # two charts, one style block
+        self.assertIn('<figure class="chart">', page)
+        self.assertIn('class="bar-old"', page)
+        self.assertIn('class="bar-now"', page)
+        self.assertIn('class="bar-next"', page)
+        self.assertIn('class="target"', page)
+        aria = re.search(r'aria-label="([^"]+)"', page).group(1)
+        self.assertIn("Start 80, Old images 50, After 40 (planned).", aria)
+        self.assertIn("alarm 60: 60.", aria)
+        self.assertIn(">Old</text>", page)  # a label over 9 characters wraps to two lines
+        self.assertIn(">images</text>", page)
+        self.assertEqual(rc.problems(page), [])
+
+    def test_no_visual_block_no_style_block(self):
+        self.assertNotIn("<style>", rb.build(copy.deepcopy(SRC)))
+
+    def test_columns_errors_name_the_bad_field(self):
+        base = "sections[0].blocks[0].columns"
+        for change, path in ((lambda c: c["items"][1].update(value="5"), base + ".items[1].value"),
+                             (lambda c: c["items"][0].update(state="soon"), base + ".items[0].state"),
+                             (lambda c: c.update(max=10), base + ".max"),
+                             (lambda c: c["target"].update(label=""), base + ".target.label"),
+                             (lambda c: c.pop("items"), base + ".items")):
+            c = copy.deepcopy(COLUMNS)
+            change(c)
+            self.bad({"columns": c}, path)
+
+    def test_diagram_builds_with_arrows_aria_label_and_one_style_block(self):
+        page = self.page({"diagram": DIAGRAM}, {"diagram": DIAGRAM})
+        self.assertEqual(page.count("<style>"), 1)
+        self.assertEqual(page.count("<marker "), 2)  # one arrowhead definition for each diagram, with its own id
+        self.assertIn('id="ah1"', page)
+        self.assertIn('id="ah2"', page)
+        for cls in ("d-box", "d-disk", "d-full", "d-ok", "d-empty", "d-arrow"):
+            self.assertIn(f'class="{cls}"', page)
+        self.assertEqual(page.count('class="d-arrow"'), 8)  # 4 arrows, 2 diagrams
+        aria = re.search(r'aria-label="([^"]+)"', page).group(1)
+        self.assertIn("Before: Main disk holds Folder (bad)", aria)
+        self.assertIn("Folder points to Data (mount)", aria)
+        self.assertIn(">mount</text>", page)
+
+    def test_diagram_errors_name_the_bad_field(self):
+        base = "sections[0].blocks[0].diagram.panels[1]"
+        for change, path in ((lambda d: d["panels"][1]["arrows"][0].update(to="zzz"), base + ".arrows[0].to"),
+                             (lambda d: d["panels"][1]["right"][0]["items"][0].update(state="red"), base + ".right[0].items[0].state"),
+                             (lambda d: d["panels"][1]["right"][0]["items"][0].update(state=["bad"]), base + ".right[0].items[0].state"),
+                             (lambda d: d["panels"][1]["right"][0]["items"][0].update(state={"a": 1}), base + ".right[0].items[0].state"),
+                             (lambda d: d["panels"][1]["left"][0].update(id="d"), base + ".right[1].items[0].id"),
+                             (lambda d: d["panels"][1]["arrows"][0].update(label="x"), base + ".arrows[0].label"),
+                             (lambda d: d["panels"][1]["arrows"][1].update(to="a"), base + ".arrows[1]"),
+                             (lambda d: d["panels"].append(d["panels"][0]) or d["panels"].append(d["panels"][0]),
+                              "sections[0].blocks[0].diagram.panels")):
+            d = copy.deepcopy(DIAGRAM)
+            change(d)
+            self.bad({"diagram": d}, path)
+
+    def test_choices_build_as_cards_with_a_dl_and_one_style_block(self):
+        page = self.page({"choices": CHOICES})
+        self.assertEqual(page.count("<style>"), 1)
+        self.assertIn('<div class="card"><h3>Raise the limit</h3><dl class="picks">', page)
+        self.assertIn("<dt>Not chosen</dt><dd>Turn off live watching.</dd><dt>Why</dt>", page)
+        self.assertIn("<dt>Undo</dt>", page)
+        self.assertNotIn("data-choices", page)  # a decision already made does not ask the owner
+
+    def test_choices_need_not_chosen_and_why(self):
+        for key in ("not_chosen", "why"):
+            c = copy.deepcopy(CHOICES)
+            c[0].pop(key)
+            self.bad({"choices": c}, f"sections[0].blocks[0].choices[0].{key}")
+        c = copy.deepcopy(CHOICES)
+        c[0]["why"] = "n/a"
+        self.bad({"choices": c}, "sections[0].blocks[0].choices[0].why")
+
+    def test_side_puts_the_picture_beside_the_text(self):
+        page = self.page({"side": {"visual": {"columns": COLUMNS}, "blocks": [{"text": "Beside it."}, {"choices": CHOICES}]}})
+        self.assertRegex(page, r'<div class="side"><figure class="chart">.*</figure><div><p>Beside it\.</p>')
+        self.assertIn(".side{display:grid", page)
+        self.assertEqual(page.count("<style>"), 1)
+
+    def test_side_errors_name_the_bad_field(self):
+        p = "sections[0].blocks[0].side"
+        self.bad({"side": {"visual": {"text": "x"}, "blocks": [{"text": "y"}]}}, p + ".visual")
+        self.bad({"side": {"visual": {"columns": COLUMNS}, "blocks": [{"side": {}}]}}, p + ".blocks[0]")
+        bad = copy.deepcopy(COLUMNS)
+        bad["items"][0]["value"] = "x"
+        self.bad({"side": {"visual": {"columns": bad}, "blocks": [{"text": "y"}]}}, p + ".visual.columns.items[0].value")
+
+    def test_hue_and_finished_work_template(self):
+        src = copy.deepcopy(SRC)
+        src["hue"] = 205
+        self.assertIn(":root{--hue:205;--shift:0}", rb.build(src))
+        src["hue"] = 400
+        with self.assertRaises(rb.Bad) as err:
+            rb.build(src)
+        self.assertTrue(str(err.exception).startswith("hue"))
+        try:
+            tpl = rb.load(str(HERE / ".." / "template" / "finished-work.yaml"))
+        except SystemExit:
+            self.skipTest("no PyYAML in this python")
+        page = rb.build(tpl)
+        self.assertEqual(page.count("<style>"), 2)  # the hue and the visual blocks
+        self.assertEqual(page.count("<svg"), 2)
+        self.assertEqual(rc.problems(page), [])
+
+
 if __name__ == "__main__":
     unittest.main()

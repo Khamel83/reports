@@ -1,0 +1,187 @@
+# The bar for a finished-work report (owner accepted this page as "much better", Dec 15, 2026):
+# https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/
+# It explains the mechanism and the reasons, not only the facts; it reads cold; its pictures carry the page;
+# every decision made holds the option turned down, the reason and the undo.
+# Build: /usr/bin/python3 bin/report-build template/finished-work.yaml -o page.html  (then publish page.html)
+kind: report
+hue: 205                        # optional: the report's own colour (0 to 360)
+repo: infra
+ticket: forge-disk-and-watches
+date: Dec 15, 2026
+title: "Forge disk and watch limit: what broke, what changed, what is left"
+summary: Forge root went from 202 GB to 158 GB used and background jobs start again; 20 GB more must leave before the disk alarm goes green.
+lede: >-
+  Forge is the machine where all project work runs. On Dec 14 its main disk was 87% full and its background jobs
+  could not start. The disk is now at 158 GB of 231 GB and the jobs start. The disk alarm stays red until Atlas
+  deletes 29 GB of old copies, which waits on one backup run.
+stats:
+  - {n: "202 → 158", label: GB used on the main disk}
+  - {n: "138", label: "GB: the alarm line"}
+  - {n: "129", label: GB expected after the last delete}
+  - {n: "4×", label: more file watches allowed}
+sections:
+  - title: The disk, step by step
+    blocks:
+      - side:
+          visual:
+            columns:
+              title: Space used on the forge main disk
+              source: "GB used of 231 GB. Dashed red line: the alarm at 138 GB. Source: `df` on forge at each step."
+              max: {value: 231, label: 231 full}
+              target: {value: 138, label: alarm 138}
+              items:
+                - {label: Start, value: 202, state: old}
+                - {label: Old images, value: 184}
+                - {label: Junk files, value: 173}
+                - {label: Jellyfin moved, value: 155}
+                - {label: Today, value: 158}
+                - {label: After Atlas, value: 129, state: planned}
+          blocks:
+            - text: >-
+                Each bar is one piece of work. The first three happened on Dec 14 between 5:40 and 6:02 PM PT.
+                "Today" is 3 GB higher than last night; I did not trace that growth. The dashed bar is not done yet:
+                it is the 158 GB of today less the 29 GB of Atlas data that now also exists on the second disk.
+            - text: >-
+                The alarm line is not "disk full". It is 20% above the normal size of this disk, so it warns early.
+                At the start the disk was 64 GB above the line.
+      - timeline:
+          - {label: "−18", title: Old images, state: done, text: "Three old copies of the podcast ad-cutter program and one old browser. Each can be downloaded again; I checked that first."}
+          - {label: "−11", title: Junk files, state: done, text: "An old copy of the Atlas code with nothing unsaved in it, 37 leftover test folders, a download cache, and old system logs."}
+          - {label: "−18", title: Jellyfin moved, state: done, text: "Its library data went to the second disk. Jellyfin was off for 2 minutes 41 seconds."}
+          - {label: "−29", title: Atlas old copies, state: now, text: "Copied to the second disk at 9:35 AM PT today. The old copies stay until a backup holds the new ones."}
+  - title: Why it filled up
+    blocks:
+      - text: "Forge has two disks. Everything was on the first one. The second one, a 458 GB SSD, was mounted under a different name than the plan said (`/mnt/scratch-ssd`, not `/mnt/fast`), so no project used it and no alarm watched it."
+      - text: "You asked why this happens when Infra manages forge. Your rule of Dec 5 is \"Infra does not clean disks\": Infra only raises an alarm when a disk is 20% above its normal size. For this disk, normal is 115 GB, so the line is 138 GB. The alarm did go red. Nothing was set up to act on it."
+      - text: The growth comes from Atlas. Each new release of the ad-cutter is an 8 GB image, and the old ones stayed.
+      - bars:
+          title: What is on the main disk now
+          source: "GB, measured Dec 15, 11:20 AM PT with `du`. Total 158 GB."
+          items:
+            - {label: Atlas data, value: 60, hot: true}
+            - {label: Home folder (code), value: 42}
+            - {label: Program images, value: 36}
+            - {label: System, value: 5, mute: true}
+            - {label: All other, value: 15, mute: true}
+      - bars:
+          title: Inside the Atlas data
+          source: The two marked rows are the 29 GB that leaves.
+          items:
+            - {label: Ad-cutter work files · leaves, value: 20, hot: true}
+            - {label: "Ad-cutter, live · stays", value: 16}
+            - {label: Bookmarks · stays, value: 16}
+            - {label: "Ad-cutter, test copy · leaves", value: 9, hot: true}
+  - title: "Jellyfin: same address, different disk"
+    blocks:
+      - text: Jellyfin keeps a database of your media and its pictures in one folder. That folder was 18 GB on the main disk. Jellyfin still looks in the same place, but the place now points to the SSD.
+      - side:
+          visual:
+            diagram:
+              title: Before and after
+              source: Arrows show where a read or write goes.
+              panels:
+                - title: Before
+                  left:
+                    - {id: jf, label: Jellyfin}
+                    - {id: bk, label: Backup job}
+                  right:
+                    - label: Main disk · 87% full
+                      items:
+                        - {id: folder, label: Jellyfin folder, note: 18 GB, state: bad}
+                    - {label: SSD · 458 GB, note: not used by anything}
+                  arrows:
+                    - {from: jf, to: folder}
+                    - {from: bk, to: folder}
+                - title: After
+                  left:
+                    - {id: jf, label: Jellyfin}
+                    - {id: bk, label: Backup job, note: checks the mount}
+                  right:
+                    - label: Main disk · 68% full
+                      items:
+                        - {id: folder, label: Same folder, note: locked and empty, state: empty}
+                    - label: SSD · 12% full
+                      items:
+                        - {id: data, label: Jellyfin data, note: 18 GB, state: good}
+                  arrows:
+                    - {from: jf, to: folder}
+                    - {from: bk, to: folder}
+                    - {from: folder, to: data, label: mount, note: set at each start}
+          blocks:
+            - cards:
+                - {title: If the SSD is missing, text: "Jellyfin finds a locked, empty folder and refuses to run. I tested this with a spare copy: it stops with \"access denied\" and writes nothing. It cannot quietly make a new empty library on the main disk."}
+                - {title: If the backup runs then, text: "The backup first asks \"is this folder the SSD copy?\". If not, it stops with an error and copies nothing. Without this check it would save an empty folder and report success."}
+                - {title: Proof it worked, text: "The copy matched the original file for file: 104,338 files, 0 differences. The backup then read 104,322 entries from the SSD with no error."}
+  - title: "The other limit: file watches"
+    blocks:
+      - text: "A program can ask Linux to \"tell me when this file changes\". Each request is one watch, and each user account has a fixed number of them. Jellyfin puts a watch on every folder of the media library. It used almost the whole allowance, so when a background job tried to start, Linux said \"No space left on device\". That message looks like a disk error. It was not: the watches were used up."
+      - bars:
+          title: Watches in use against the limit
+          source: "Percent of the limit in use. Before: 121,683 of 121,685, counted on forge, Dec 14, 5:40 PM PT. After: the limit is 524,288."
+          items:
+            - {label: Before, value: 100, hot: true}
+            - {label: After, value: 23}
+      - split:
+          title: Who held them
+          source: Jellyfin about 119,000; all other programs about 2,700.
+          items:
+            - {label: Jellyfin, value: 119000}
+            - {label: Other, value: 2700}
+      - text: The new limit is 524,288. A watch costs about 1 KB of memory when used, so the worst case is about 0.5 GB. The setting is in Infra, so a rebuilt forge gets it too.
+  - title: What now runs by itself
+    blocks:
+      - text: "Every Sunday at 4:30 AM PT, forge removes old program images. You approved this on Dec 14 as the one exception to \"Infra does not clean disks\". An image must pass all three checks, or it stays:"
+      - flow:
+          - {title: 1. Unused, text: "No program uses it, running or stopped."}
+          - {title: 2. Replaceable, text: "The download site still has the same image. Images built on forge fail this check and are kept."}
+          - {title: 3. Old, text: "It is more than 7 days old."}
+          - {title: Removed, text: "First run: Sunday Dec 20."}
+      - note: My first version would have deleted two images that were built on forge and exist nowhere else. A trial run showed that before anything was deleted, and check 2 was added.
+  - title: Decisions made, and what was turned down
+    blocks:
+      - choices:
+          - title: Raise the watch limit
+            not_chosen: Turn off Jellyfin's live watching of the library.
+            why: That makes new media appear late. Raising the limit costs at most 0.5 GB of memory.
+            undo: Delete one settings file.
+          - title: Move Jellyfin, do not shrink it
+            not_chosen: Delete its picture cache (it rebuilds, slowly).
+            why: You said the SSD stays. A move frees the same space with no rebuild. You approved it.
+            undo: Stop Jellyfin, copy the folder back, remove the mount line.
+          - title: Delete only what can be made again
+            not_chosen: Clear all unused images in one command.
+            why: That command also removes images built on forge.
+            undo: Download the image again.
+          - title: Atlas keeps its old copies for now
+            not_chosen: Delete them right after the copy.
+            why: The backup did not cover the SSD until this work. Until one run includes it, the old copy is the only second copy.
+            cost: The alarm stays red for that time.
+          - title: Cap system logs at 0.5 GB
+            not_chosen: Leave them at 1.9 GB.
+            why: Older log lines had no use.
+            open: I set this by hand. It is not in Infra yet, so a rebuilt forge loses it.
+  - title: What is left
+    blocks:
+      - steps:
+          - {text: "Watch limit raised, in Infra", state: done}
+          - {text: "Weekly image cleanup, in Infra", state: done}
+          - {text: "Jellyfin on the SSD, backup checks the mount", state: done}
+          - {text: "Backup includes the SSD", state: done}
+          - {text: "Atlas test data copied to the SSD", state: done}
+          - {text: "Atlas deletes the old copies (29 GB)", state: now}
+          - Give the SSD its own alarm line
+          - Put the log cap in Infra
+          - Find the 3 GB that came back overnight
+      - text: Nothing here needs you. If this page is the kind of report you want, say so in the box below, or say which picture is missing.
+footer:
+  author: Claude (reports session on forge)
+  sources:
+    - "Infra changes https://github.com/Khamel83/infra/pull/3305"
+    - "https://github.com/Khamel83/infra/pull/3308"
+    - "https://github.com/Khamel83/infra/pull/3311"
+    - "Atlas issue https://github.com/Khamel83/atlas/issues/1384"
+  unverified:
+    - the cause of the 3 GB growth since last night
+    - the 129 GB figure is arithmetic, not a measurement
+    - the memory cost per watch is the usual kernel figure, not measured here
+    - '"All other" in the disk chart is the remainder after the four measured rows'

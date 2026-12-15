@@ -23,6 +23,16 @@ Public on purpose: this repo holds the rules, the look and the tools. It holds *
 
 Any model can write a plain HTML file, so any model can follow this. No model-specific format is used.
 
+## What every report holds
+
+Owner decisions, Dec 15, 2026: explain the mechanism and the reasons (facts alone do not pass); write for a cold read
+(background first; the owner did not watch the session); every decision gets a report with the option turned down, the
+reason and the undo; pictures carry the page (charts, diagrams); a repeating log or status loop is not a report. The
+answer fits one screen; below that there is no length limit. The bar is
+`template/finished-work.yaml` (the accepted page, as a builder source). Blocks `columns` (vertical bars), `diagram`
+(boxes and arrows, one or two panels), `choices` (decisions made) and `side` (picture beside text) build it:
+`bin/report-build template/finished-work.yaml -o page.html`. The detail is in `DESIGN.md`. No check refuses a thin page yet.
+
 ## Decisions
 
 Owner decision, Dec 13, 2026: every decision must make sense from its card alone, on a phone, without the rest of
