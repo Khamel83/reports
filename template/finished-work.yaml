@@ -83,7 +83,7 @@ sections:
                 - title: Before
                   left:
                     - {id: jf, label: Jellyfin}
-                    - {id: bk, label: Nightly backup}
+                    - {id: bk, label: Backup job}
                   right:
                     - label: Main disk · 87% full
                       items:
@@ -95,7 +95,7 @@ sections:
                 - title: After
                   left:
                     - {id: jf, label: Jellyfin}
-                    - {id: bk, label: Nightly backup, note: checks the mount}
+                    - {id: bk, label: Backup job, note: checks the mount}
                   right:
                     - label: Main disk · 68% full
                       items:
@@ -117,8 +117,7 @@ sections:
       - text: "A program can ask Linux to \"tell me when this file changes\". Each request is one watch, and each user account has a fixed number of them. Jellyfin puts a watch on every folder of the media library. It used almost the whole allowance, so when a background job tried to start, Linux said \"No space left on device\". That message looks like a disk error. It was not: the watches were used up."
       - bars:
           title: Watches in use against the limit
-          source: "Share of the limit in use. Before: 121,683 of 121,685, counted on forge, Dec 14, 5:40 PM PT. After: the limit is 524,288."
-          unit: "%"
+          source: "Percent of the limit in use. Before: 121,683 of 121,685, counted on forge, Dec 14, 5:40 PM PT. After: the limit is 524,288."
           items:
             - {label: Before, value: 100, hot: true}
             - {label: After, value: 23}

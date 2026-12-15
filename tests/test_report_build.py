@@ -192,6 +192,8 @@ class Visual(unittest.TestCase):
         base = "sections[0].blocks[0].diagram.panels[1]"
         for change, path in ((lambda d: d["panels"][1]["arrows"][0].update(to="zzz"), base + ".arrows[0].to"),
                              (lambda d: d["panels"][1]["right"][0]["items"][0].update(state="red"), base + ".right[0].items[0].state"),
+                             (lambda d: d["panels"][1]["right"][0]["items"][0].update(state=["bad"]), base + ".right[0].items[0].state"),
+                             (lambda d: d["panels"][1]["right"][0]["items"][0].update(state={"a": 1}), base + ".right[0].items[0].state"),
                              (lambda d: d["panels"][1]["left"][0].update(id="d"), base + ".right[1].items[0].id"),
                              (lambda d: d["panels"][1]["arrows"][0].update(label="x"), base + ".arrows[0].label"),
                              (lambda d: d["panels"][1]["arrows"][1].update(to="a"), base + ".arrows[1]"),

@@ -378,7 +378,7 @@ def diagram_panel(pv, pp, top, first):
             r = f"{q}.items[{ii}]"
             it = obj(it, r)
             st = it.get("state")
-            need(st in DIAGRAM_ITEM, r + ".state", "must be bad, good or empty")
+            need(st is None or (isinstance(st, str) and st in DIAGRAM_ITEM), r + ".state", "must be bad, good or empty")
             item = {"id": ident(it.get("id"), r + ".id", seen), "label": s(it.get("label"), r + ".label", limit=22),
                     "note": s(it.get("note"), r + ".note", required=False, limit=28), "state": st}
             item["h"] = 48 if item["note"] else 36
