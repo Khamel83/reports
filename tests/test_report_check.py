@@ -207,7 +207,17 @@ class Check(unittest.TestCase):
             delivered = pathlib.Path(tmp, "spool", "delivered")
             delivered.mkdir(parents=True)
             (delivered / ("a" * 32 + ".json")).write_text(
-                '{"repo": "demo", "slug": "x", "created_pt": "2026-12-01T10:00:00-08:00"}')
+                '{"repo": "demo", "slug": "x", "state": "delivered", "created_pt": "2026-12-01T10:00:00-08:00", '
+                '"delivered_at": "2026-12-01T18:05:00+00:00"}')
+            # asked for before the day, first delivered on the day (07:59 UTC Dec 16 is still Dec 15 in LA; 08:01 is not)
+            (delivered / ("c" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "late", "state": "delivered", "created_pt": "2026-12-15T23:50:00-08:00", '
+                '"delivered_at": "2026-12-16T08:01:00+00:00"}')
+            (delivered / ("d" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "pending", "state": "pending", "created_pt": "2026-12-01T10:00:00-08:00"}')
+            (delivered / ("e" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "edge", "state": "delivered", "created_pt": "2026-12-15T23:50:00-08:00", '
+                '"delivered_at": "2026-12-16T07:59:00+00:00"}')
             (delivered / ("b" * 32 + ".json")).write_text("not json")
             env = dict(os.environ, REPORTS_SPOOL_DIR=str(pathlib.Path(tmp, "spool")))
             queue = str(HERE / ".." / "bin" / "report-queue")
@@ -216,6 +226,12 @@ class Check(unittest.TestCase):
             self.assertIn("no picture", other.stderr)
             same = subprocess.run([queue, "enqueue", "demo", "x", str(src)], env=env, capture_output=True, text=True)
             self.assertNotIn("the page is thin", same.stderr)
+            for slug in ("late", "pending"):  # not delivered before the day: new, refused
+                run = subprocess.run([queue, "enqueue", "demo", slug, str(src)], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 1, slug)
+                self.assertIn("the page is thin", run.stderr, slug)
+            edge = subprocess.run([queue, "enqueue", "demo", "edge", str(src)], env=env, capture_output=True, text=True)
+            self.assertNotIn("the page is thin", edge.stderr)  # delivered Dec 15, 11:59 PM LA time
 
     def test_enqueue_refuses_before_any_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:

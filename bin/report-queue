@@ -122,19 +122,27 @@ def decision_problems(page):
 
 
 def published_before(delivered, repo, slug, day):
-    """True when this repo/slug was delivered before the thin-page rules began (bin/report-check THIN_FROM).
+    """True when this repo/slug has a receipt that was delivered before `day` (LA date; bin/report-check THIN_FROM).
 
-    Owner, Dec 15, 2026: the rules are for new pages; a page from before still republishes. A job that
-    republishes one old slug (a status loop) therefore keeps working until its owner changes it.
+    Owner, Dec 15, 2026: the thin-page rules are for new pages; a page from before still republishes. A job that
+    republishes one old slug (a status loop) therefore keeps working until its owner changes it. Only a receipt in
+    state "delivered" with a readable `delivered_at` counts: the request time (`created_pt`) is not used, so a page
+    asked for before the day but first delivered on or after it is new.
     """
+    from zoneinfo import ZoneInfo
     for path in Path(delivered).glob("*.json"):
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+            if not (isinstance(record, dict) and record.get("repo") == repo and record.get("slug") == slug
+                    and record.get("state") == "delivered"):
+                continue
+            at = datetime.datetime.fromisoformat(str(record.get("delivered_at")))
+            if at.tzinfo is None:
+                continue
+            if at.astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat() < day:
+                return True
+        except (OSError, ValueError, TypeError):
             continue
-        if (isinstance(record, dict) and record.get("repo") == repo and record.get("slug") == slug
-                and str(record.get("created_pt", ""))[:10] < day and record.get("created_pt")):
-            return True
     return False
 
 
