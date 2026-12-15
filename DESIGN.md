@@ -40,6 +40,9 @@ light and dark mode. To change a world, edit `design/worlds.css` and run `script
 | Figure | `<figure class="chart"><figcaption>Title <small>source, unit</small></figcaption>…</figure>` | Wrap every chart |
 | Bars | `<ul class="bars"><li style="--v:.42"><span>Label</span><b>42 s</b></li>…</ul>` (`--v` 0 to 1; `.hot`, `.mute`) | Compare a few values |
 | Split | `<div class="split"><i style="--v:.6">Download</i><i style="--v:.4">Cut ads</i></div>` | Shares of one whole |
+| Columns | `<figure class="chart"><svg class="v" role="img" aria-label="…">` with `rect.bar-old`, `.bar-now`, `.bar-next` (dashed, planned), a `.target` line, number above each bar | Values step by step, before and after, against a line. Builder block `columns` |
+| Diagram | inline `<svg class="v">` with `.d-box` (actor), `.d-disk` (container), `.d-full` `.d-ok` `.d-empty` (item states), `.d-arrow` with `marker-end` `.d-head`, text `.t-ink` `.t-sm` | Before and after, or how the parts connect. Builder block `diagram` |
+| Side by side | `<div class="side">` of a figure and a `<div>` of text or cards; side by side from 900 px, stacked below | A picture and the words about it. Builder block `side` |
 | SVG chart | inline `<svg role="img" aria-label="…">` with classes `.grid` `.line` `.area` `.dot` `.target` `.s2` `.s3` | Lines over time, targets |
 | Control | `<div class="control"><label for=x>…</label><input id=x type=range><output for=x>…</output></div>` | A "what if" the owner can change |
 | Readout | `<p class="readout">` | The number a control changes |
@@ -52,10 +55,27 @@ script off. Say in the footer when data is fictional or sampled.
 
 Prefer a data file: `bin/report-build <source.yaml|json> -o page.html`, then publish `page.html`. The source has the
 title, a one-sentence `summary`, optional `stats`, and `sections` of typed blocks (`text`, `note`, `verdict`,
-`decision`, `cards`, `steps`, `flow`, `timeline`, `bars`, `split`, `table`, `line`, `slider`, `code`). The kind picks
+`decision`, `cards`, `steps`, `flow`, `timeline`, `bars`, `split`, `table`, `line`, `slider`, `code`, and the visual blocks `columns`, `diagram`, `choices`, `side`). The kind picks
 the world; each `decision` becomes a `.card ask` with `data-choices` (recommended first); a `slider` gets its first
 value in the markup and a formula of its input, numbers, `+ - * / ( )`, `min` and `max`. A bad field stops the build
-and names its path. Example: `template/source.yaml`. Hand-written HTML still publishes for what the blocks cannot show.
+and names its path. Example: `template/source.yaml`. The bar for a finished-work report is `template/finished-work.yaml`: the page the owner
+accepted on Dec 15, 2026, written as a source. Start from it. The visual blocks write their own `<style>` block, once per
+page, and `hue: 205` in the source sets the report's colour. Hand-written HTML still publishes for what the blocks cannot show.
+
+## What every report holds
+
+Owner decisions, Dec 15, 2026. He called the forge disk report "much better" at 11:36 AM PT; it is the bar, and
+`template/finished-work.yaml` is that page as a builder source:
+
+- Reports were too thin: little explanation, no charts, no diagrams. Facts alone do not pass.
+- Explain the mechanism and the reasons. Say how it works and why it was done this way.
+- Write for a cold read. The owner did not watch the session. Give the background first.
+- Every decision gets a report. It names the option turned down, the reason and the undo (`choices` block).
+- Pictures carry the page. Use charts, diagrams and before and after views (`columns`, `diagram`, `bars`, `split`).
+- A repeating log or status loop is not a report.
+- The answer fits on one screen. There is no limit below that: length follows the subject.
+
+The publisher does not enforce this yet (TODO R-54 waits for an owner decision).
 
 ## Page
 
@@ -70,6 +90,7 @@ Sections get the world's band colours automatically. Start from `template/report
 | Numbers | `<div class="stats"><div class="stat"><b>4</b>wait on you</div>…</div>` | 2 to 4 numbers, in the hero or a section |
 | Verdict | `<div class="card verdict"><strong>…</strong><p>…</p></div>` | The recommendation, first section |
 | Needs you | `<div class="card ask" data-choices="A\|B"><h3>…</h3><dl class="brief">…</dl></div>` | Each decision the owner owes, answerable from the card alone (README "Decisions"; fields in `bin/report-check`). `bin/report` adds its own answer picks (from `data-choices`, at most 6) and a note field. Without `data-choices` it is a notice |
+| Decisions made | `<div class="grid">` of `<div class="card"><h3>…</h3><dl class="picks"><dt>Not chosen</dt><dd>…</dd><dt>Why</dt>…<dt>Undo</dt>…</dl></div>` | A decision already taken: the option turned down, the reason, the undo. Builder block `choices`. It does not ask the owner; `.card.ask` does |
 | Cards | `<div class="grid">` of `<div class="card"><h3>…</h3><p>…</p></div>` | Parallel items, options, findings |
 | Two columns | `<div class="cols"><div>…</div><div>…</div></div>` | Two things side by side |
 | Table | `table` with `th` row | Comparisons with 3 or more columns |
@@ -86,7 +107,8 @@ Sections get the world's band colours automatically. Start from `template/report
 A plan is a report. Put `plan` in the `report:kind` meta tag and the kicker, the goal in the `.lede`, the steps in `.steps` or `.timeline`,
 and each decision the owner must make in a `.card.ask`.
 
-Write order: answer first, then evidence, then what to do next. Short sentences. No filler.
+Write order: answer first, then evidence, then what to do next. Use short, plain sentences, but length follows the
+subject: there is no limit below the one-screen answer. See "What every report holds".
 Use a descriptive `<title>` and a concise `<meta name="report:summary" content="…">` for both indexes.
 When the original artifact is elsewhere, add `<meta name="report:artifact" content="https://…">`.
 Otherwise the report itself is the artifact.

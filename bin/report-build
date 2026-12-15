@@ -7,7 +7,9 @@ markup the reply box needs. A bad source stops with the path of the bad field, e
   sections[1].blocks[0].bars.items[2].value: must be a number
 Then publish the page as usual: publish.sh <repo> <slug> page.html. Example source: template/source.yaml.
 
-Blocks (one key each): text, note, verdict, decision, cards, steps, flow, timeline, bars, split, table, line, slider, code.
+Blocks (one key each): text, note, verdict, decision, cards, steps, flow, timeline, bars, split, table, line, slider, code,
+columns, diagram, choices, side. Pictures: columns (vertical bars), diagram (boxes and arrows), side (a picture beside
+its text). choices lists decisions already made; decision asks the owner.
 Text fields take **bold**, `code` and [link](https://...). YAML needs PyYAML (the system python3 has it); JSON
 needs nothing.
 """
@@ -188,7 +190,7 @@ def figure(v, p, body):
     title = s(v.get("title"), p + ".title", limit=200)
     small = " · ".join(x for x in (s(v.get("source"), p + ".source", required=False, limit=200),
                                    s(v.get("unit"), p + ".unit", required=False, limit=40)) if x)
-    small = f" <small>{html.escape(small)}</small>" if small else ""
+    small = f" <small>{inline(small)}</small>" if small else ""
     return f'<figure class="chart"><figcaption>{inline(title)}{small}</figcaption>{body}</figure>'
 
 
@@ -213,9 +215,369 @@ def b_split(v, p):
     vals = [num(obj(it, f"{p}.items[{i}]").get("value"), f"{p}.items[{i}].value") for i, it in enumerate(items)]
     need(all(x > 0 for x in vals), p + ".items", "values must be more than 0")
     total = sum(vals)
-    parts = "".join(f'<i style="--v:{x / total:.3f}">{html.escape(s(it.get("label"), f"{p}.items[{i}].label", limit=40))} '
-                    f'{round(100 * x / total)}%</i>' for i, (it, x) in enumerate(zip(items, vals)))
+    parts = ""
+    for i, (it, x) in enumerate(zip(items, vals)):
+        text = f'{html.escape(s(it.get("label"), f"{p}.items[{i}].label", limit=40))} {round(100 * x / total)}%'
+        # a thin share has no room for its words: they go in the tooltip
+        parts += (f'<i style="--v:{x / total:.3f}">{text}</i>' if x / total >= 0.08
+                  else f'<i style="--v:{x / total:.3f}" title="{text}"></i>')
     return figure(v, p, f'<div class="split">{parts}</div>')
+
+
+# --- visual blocks: columns, diagram, choices, side (owner, Dec 15, 2026; DESIGN.md "What every report holds") -----
+
+# One state for the page: the style block is written once, when a block that needs it is used.
+VISUAL = {"css": False, "diagrams": 0, "hue": None}
+
+VISUAL_CSS = """<style>
+.chart svg.v{max-width:560px;font-size:14px}
+.chart svg.v text.t-sm{font-size:12.5px}
+.chart svg.v text.t-ink{fill:var(--ink);font-weight:700}
+.chart svg.v text.t-hot{fill:var(--hot);font-weight:700}
+.chart svg.v text.t-num{fill:var(--ink);font-weight:700;font-size:14px}
+.d-box{fill:var(--surface);stroke:var(--line);stroke-width:1.5}
+.d-disk{fill:none;stroke:var(--accent-fill);stroke-width:2}
+.d-full{fill:color-mix(in srgb,var(--hot) 55%,transparent)}
+.d-ok{fill:color-mix(in oklch,var(--accent-fill) 70%,transparent)}
+.d-empty{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:5 4}
+.d-arrow{fill:none;stroke:var(--ink);stroke-width:1.8}
+.d-head{fill:var(--ink)}
+.bar-old{fill:color-mix(in srgb,var(--hot) 55%,transparent)}
+.bar-now{fill:var(--accent-fill)}
+.bar-next{fill:none;stroke:var(--accent-fill);stroke-width:2;stroke-dasharray:5 4}
+@media(min-width:900px){.side{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:20px 40px;align-items:start}.side .grid{grid-template-columns:1fr;margin-top:28px}}
+.picks{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:10px 0 0}
+.picks dt{font-weight:700;color:var(--muted)} .picks dd{margin:0}
+</style>
+"""
+
+
+def plain(text):
+    """Text for an aria-label: no markup characters."""
+    return re.sub(r"[`*]", "", re.sub(r"\[([^\]]+)\]\(https://[^)\s]+\)", r"\1", text))
+
+
+def split_label(text, limit):
+    """One line, or two lines split on the space that makes the longer line shortest."""
+    if len(text) <= limit or " " not in text:
+        return [text]
+    words = text.split()
+    best = min(range(1, len(words)), key=lambda k: max(len(" ".join(words[:k])), len(" ".join(words[k:]))))
+    return [" ".join(words[:best]), " ".join(words[best:])]
+
+
+COLUMN_CLASS = {"old": "bar-old", "now": "bar-now", "planned": "bar-next"}
+
+
+def b_columns(v, p):
+    """A vertical bar chart as inline SVG. items: [{label, value, state: old|now|planned}]; optional max and target."""
+    v = obj(v, p)
+    VISUAL["css"] = True
+    items = lst(v.get("items"), p + ".items", 1, 8)
+    labels, vals, states = [], [], []
+    for i, it in enumerate(items):
+        q = f"{p}.items[{i}]"
+        it = obj(it, q)
+        labels.append(s(it.get("label"), q + ".label", limit=40))
+        vals.append(num(it.get("value"), q + ".value"))
+        st = it.get("state", "now")
+        need(isinstance(st, str) and st in COLUMN_CLASS, q + ".state", "must be old, now or planned")
+        states.append(st)
+    need(all(x >= 0 for x in vals), p + ".items", "values must be 0 or more")
+    unit = s(v.get("unit"), p + ".unit", required=False, limit=40)
+    target, tlabel = v.get("target"), ""
+    if target is not None:
+        target = obj(target, p + ".target")
+        tlabel = s(target.get("label"), p + ".target.label", limit=40)
+        target = num(target.get("value"), p + ".target.value")
+        need(target >= 0, p + ".target.value", "must be 0 or more")
+    top, toplabel = None, ""
+    if v.get("max") is not None:
+        mx = v["max"]
+        if isinstance(mx, dict):
+            toplabel = s(mx.get("label"), p + ".max.label", required=False, limit=20)
+            mx = mx.get("value")
+        top = num(mx, p + ".max")
+        need(top > 0, p + ".max", "must be more than 0")
+        need(max(vals) <= top, p + ".max", "must be at least the largest value")
+        need(target is None or target <= top, p + ".target.value", "must not be above max")
+    else:
+        top = max(vals + ([target] if target is not None else [])) or 1.0
+    toplabel = toplabel or fmt(top)
+    left, right, ytop, base = 40, 392, 20, 250
+    y = lambda val: base - val / top * (base - ytop)
+    n = len(vals)
+    slot = (right - left) / n
+    width = min(44, slot * 0.76)
+    limit = 9 if n <= 6 else 7
+    ty = y(target) if target is not None else None
+    parts = [f'<line class="grid" x1="{left}" y1="{base}" x2="{right}" y2="{base}"/>'
+             f'<line class="grid" x1="{left}" y1="{ytop}" x2="{right}" y2="{ytop}"/>',
+             f'<text x="4" y="{ytop + 4}" class="t-sm">{html.escape(toplabel)}</text>'
+             f'<text x="22" y="{base + 4}" class="t-sm">0</text>']
+    numbers, names = [], []
+    for i, (lab, x, st) in enumerate(zip(labels, vals, states)):
+        cx = left + slot * (i + 0.5)
+        h = x / top * (base - ytop)
+        parts.append(f'<rect class="{COLUMN_CLASS[st]}" x="{cx - width / 2:.1f}" y="{base - h:.1f}" '
+                     f'width="{width:.1f}" height="{h:.1f}" rx="3"/>')
+        vy = base - h - 7
+        if ty is not None and vy - 13 <= ty <= vy + 3 and h >= 26:
+            vy = base - h + 16  # the target line crosses the number: put it inside the bar
+        numbers.append(f'<text x="{cx:.1f}" y="{vy:.1f}" text-anchor="middle" class="t-num">{fmt(x)}</text>')
+        for k, line in enumerate(split_label(lab, limit)):
+            names.append(f'<text x="{cx:.1f}" y="{base + 18 + 14 * k}" text-anchor="middle" class="t-sm">'
+                         f'{html.escape(line)}</text>')
+    if ty is not None:
+        parts.append(f'<line class="target" x1="{left}" y1="{ty:.1f}" x2="{right}" y2="{ty:.1f}"/>'
+                     f'<text x="{left + 4}" y="{ty - 5:.1f}" class="t-hot t-sm">{html.escape(tlabel)}</text>')
+    title = s(v.get("title"), p + ".title", limit=200)
+    said = ", ".join(f"{lab} {amount(x, unit)}" + (" (planned)" if st == "planned" else "")
+                     for lab, x, st in zip(labels, vals, states))
+    desc = f"{plain(title)}: {said}." + (f" {tlabel}: {amount(target, unit)}." if target is not None else "") \
+        + f" The scale goes from 0 to {amount(top, unit)}."
+    svg = (f'<svg class="v" viewBox="0 0 400 {base + 18 + 14 + 8}" role="img" aria-label="{html.escape(desc)}">'
+           + "".join(parts) + "".join(numbers) + "".join(names) + "</svg>")
+    return figure(v, p, svg)
+
+
+DIAGRAM_ITEM = {"bad": "d-full", "good": "d-ok", "empty": "d-empty", None: "d-box"}
+NODE_X, NODE_W, BOX_X, BOX_W, ITEM_X, ITEM_W = 4, 120, 180, 216, 192, 192
+LANES = (150, 138, 162, 126, 174)
+
+
+def ident(value, path, seen):
+    text = s(value, path, limit=30)
+    need(re.fullmatch(r"[A-Za-z0-9_-]+", text), path, "must be letters, digits, - or _")
+    need(text not in seen, path, f"{text!r} is used twice in this panel")
+    seen.add(text)
+    return text
+
+
+def diagram_panel(pv, pp, top, first):
+    """One panel: left actors, right containers with items, arrows. Returns (svg, bottom, aria text)."""
+    pv = obj(pv, pp)
+    title = s(pv.get("title"), pp + ".title", limit=30)
+    seen, nodes, boxes, where = set(), [], [], {}
+    for i, n in enumerate(lst(pv.get("left"), pp + ".left", 1, 4)):
+        q = f"{pp}.left[{i}]"
+        n = obj(n, q)
+        node = {"id": ident(n.get("id"), q + ".id", seen), "label": s(n.get("label"), q + ".label", limit=16),
+                "note": s(n.get("note"), q + ".note", required=False, limit=18)}
+        node["h"] = 62 if node["note"] else 44
+        where[node["id"]] = ("node", len(nodes))
+        nodes.append(node)
+    for ci, c in enumerate(lst(pv.get("right"), pp + ".right", 1, 4)):
+        q = f"{pp}.right[{ci}]"
+        c = obj(c, q)
+        box = {"label": s(c.get("label"), q + ".label", limit=32), "items": [],
+               "note": s(c.get("note"), q + ".note", required=False, limit=28)}
+        raw = c.get("items", [])
+        need(raw == [] or isinstance(raw, list), q + ".items", "must be a list")
+        for ii, it in enumerate(lst(raw, q + ".items", 0, 3)):
+            r = f"{q}.items[{ii}]"
+            it = obj(it, r)
+            st = it.get("state")
+            need(st in DIAGRAM_ITEM, r + ".state", "must be bad, good or empty")
+            item = {"id": ident(it.get("id"), r + ".id", seen), "label": s(it.get("label"), r + ".label", limit=22),
+                    "note": s(it.get("note"), r + ".note", required=False, limit=28), "state": st}
+            item["h"] = 48 if item["note"] else 36
+            where[item["id"]] = ("item", ci, ii)
+            box["items"].append(item)
+        need(not (box["items"] and box["note"]), q + ".note", "only a container without items has a note")
+        boxes.append(box)
+    arrows = []
+    for ai, a in enumerate(lst(pv.get("arrows", []), pp + ".arrows", 0, 8)):
+        q = f"{pp}.arrows[{ai}]"
+        a = obj(a, q)
+        ends = []
+        for side in ("from", "to"):
+            key = s(a.get(side), f"{q}.{side}", limit=30)
+            need(key in where, f"{q}.{side}", f"{key!r} is not a node or item id of this panel")
+            ends.append(key)
+        kinds = {where[e][0] for e in ends}
+        label, note = s(a.get("label"), q + ".label", required=False, limit=20), s(a.get("note"), q + ".note", required=False, limit=24)
+        need(not note or label, q + ".note", "needs a label")
+        if kinds == {"node", "item"}:
+            need(not label, q + ".label", "only an arrow between two items carries a label (the gap by the actors is narrow)")
+        else:
+            need(kinds == {"item"}, q, "must join an actor to an item, or two items")
+            ci, cj = where[ends[0]][1], where[ends[1]][1]
+            need(abs(ci - cj) == 1, q, "two items must be in containers next to each other")
+        arrows.append({"from": ends[0], "to": ends[1], "label": label, "note": note})
+    # vertical gaps between containers: room for an arrow, and its label
+    gaps = []
+    for ci in range(len(boxes) - 1):
+        vert = [a for a in arrows if where[a["from"]][0] == "item" == where[a["to"]][0]
+                and {where[a["from"]][1], where[a["to"]][1]} == {ci, ci + 1}]
+        gaps.append(72 if any(a["label"] for a in vert) else 44 if vert else 28)
+    body = top + (30 if first else 42)
+    y, out = body, []
+    for ci, box in enumerate(boxes):
+        box["y"] = y
+        if box["items"]:
+            iy = y + 30
+            for it in box["items"]:
+                it["y"], iy = iy, iy + it["h"] + 8
+            box["h"] = iy - 8 + 14 - y
+        else:
+            box["h"] = 62
+        y += box["h"] + (gaps[ci] if ci < len(gaps) else 0)
+    height = max(y - body, sum(n["h"] for n in nodes) + 12 * (len(nodes) - 1))
+    for k, node in enumerate(nodes):
+        node["y"] = body + ((height - node["h"]) * k / (len(nodes) - 1) if len(nodes) > 1 else 0)
+    bottom = body + height
+    item_of = {it["id"]: it for b in boxes for it in b["items"]}
+    node_of = {n["id"]: n for n in nodes}
+    # arrow end points: spread the arrows that share a box edge
+    horiz = [a for a in arrows if where[a["from"]][0] != where[a["to"]][0]]
+    for a in horiz:
+        a["node"], a["item"] = (a["from"], a["to"]) if where[a["from"]][0] == "node" else (a["to"], a["from"])
+    for nid, mine in ((nid, [a for a in horiz if a["node"] == nid]) for nid in node_of):
+        nd = node_of[nid]
+        mine.sort(key=lambda a: item_of[a["item"]]["y"])
+        for j, a in enumerate(mine):
+            a["sy"] = nd["y"] + nd["h"] / 2 if len(mine) == 1 else nd["y"] + nd["h"] * (j + 1) / (len(mine) + 1)
+    for iid, mine in ((iid, [a for a in horiz if a["item"] == iid]) for iid in item_of):
+        it = item_of[iid]
+        mine.sort(key=lambda a: a["sy"])
+        last = None
+        for a in mine:
+            ty = min(max(a["sy"], it["y"] + 10), it["y"] + it["h"] - 10)
+            if last is not None and ty < last + 14:
+                ty = last + 14
+            a["ty"] = last = ty
+    used, drawn = [], []
+    marker = f"ah{VISUAL['diagrams']}"
+    for a in horiz:
+        sy, ty = a["sy"], a["ty"]
+        if abs(sy - ty) < 1:
+            pts = [(NODE_X + NODE_W, sy), (ITEM_X, sy)]
+        else:
+            lo, hi = min(sy, ty) - 6, max(sy, ty) + 6
+            lane = next((x for x in LANES if not any(u[0] == x and lo < u[2] and u[1] < hi for u in used)), LANES[-1])
+            used.append((lane, lo, hi))
+            pts = [(NODE_X + NODE_W, sy), (lane, sy), (lane, ty), (ITEM_X, ty)]
+        if a["from"] != a["node"]:
+            pts.reverse()
+        drawn.append(pts)
+    verts = {}
+    for a in arrows:
+        if a in horiz:
+            continue
+        pair = tuple(sorted((where[a["from"]][1], where[a["to"]][1])))
+        verts.setdefault(pair, []).append(a)
+    for pair, mine in verts.items():
+        for k, a in enumerate(mine):
+            x = ITEM_X + ITEM_W / 2 + (k - (len(mine) - 1) / 2) * 24
+            f, t = item_of[a["from"]], item_of[a["to"]]
+            down = f["y"] < t["y"]
+            y1, y2 = (f["y"] + f["h"], t["y"]) if down else (f["y"], t["y"] + t["h"])
+            drawn.append([(x, y1), (x, y2)])
+            if a["label"]:
+                mid = (y1 + y2) / 2
+                text = f'<text x="{x + 8:.1f}" y="{mid - (10 if a["note"] else -5):.1f}" class="t-ink">{html.escape(a["label"])}</text>'
+                if a["note"]:
+                    text += f'<text x="{x + 8:.1f}" y="{mid + 7:.1f}" class="t-sm">{html.escape(a["note"])}</text>'
+                out.append(text)
+    svg = []
+    if not first:
+        svg.append(f'<line class="grid" x1="4" y1="{top}" x2="396" y2="{top}"/>')
+    svg.append(f'<text x="4" y="{top + (18 if first else 28)}" class="t-ink">{html.escape(title)}</text>')
+    for box in boxes:
+        cx = BOX_X + BOX_W / 2
+        if box["items"]:
+            svg.append(f'<rect class="d-disk" x="{BOX_X}" y="{box["y"]}" width="{BOX_W}" height="{box["h"]}" rx="10"/>'
+                       f'<text x="{BOX_X + 10}" y="{box["y"] + 20}" class="t-sm">{html.escape(box["label"])}</text>')
+            for it in box["items"]:
+                cls = DIAGRAM_ITEM[it["state"]]
+                svg.append(f'<rect class="{cls}" x="{ITEM_X}" y="{it["y"]}" width="{ITEM_W}" height="{it["h"]}" rx="6"/>')
+                if it["note"]:
+                    svg.append(f'<text x="{cx}" y="{it["y"] + 21}" text-anchor="middle" class="t-ink">{html.escape(it["label"])}</text>'
+                               f'<text x="{cx}" y="{it["y"] + 38}" text-anchor="middle" class="t-sm">{html.escape(it["note"])}</text>')
+                else:
+                    svg.append(f'<text x="{cx}" y="{it["y"] + 23}" text-anchor="middle" class="t-ink">{html.escape(it["label"])}</text>')
+        else:
+            svg.append(f'<rect class="d-empty" x="{BOX_X}" y="{box["y"]}" width="{BOX_W}" height="{box["h"]}" rx="10"/>')
+            if box["note"]:
+                svg.append(f'<text x="{cx}" y="{box["y"] + 26}" text-anchor="middle" class="t-sm">{html.escape(box["label"])}</text>'
+                           f'<text x="{cx}" y="{box["y"] + 44}" text-anchor="middle" class="t-sm">{html.escape(box["note"])}</text>')
+            else:
+                svg.append(f'<text x="{cx}" y="{box["y"] + 35}" text-anchor="middle" class="t-sm">{html.escape(box["label"])}</text>')
+    for nd in nodes:
+        svg.append(f'<rect class="d-box" x="{NODE_X}" y="{nd["y"]:.1f}" width="{NODE_W}" height="{nd["h"]}" rx="8"/>')
+        if nd["note"]:
+            svg.append(f'<text x="64" y="{nd["y"] + 25:.1f}" text-anchor="middle" class="t-ink">{html.escape(nd["label"])}</text>'
+                       f'<text x="64" y="{nd["y"] + 43:.1f}" text-anchor="middle" class="t-sm">{html.escape(nd["note"])}</text>')
+        else:
+            svg.append(f'<text x="64" y="{nd["y"] + 27:.1f}" text-anchor="middle" class="t-ink">{html.escape(nd["label"])}</text>')
+    for pts in drawn:
+        d = f"M{pts[0][0]:.0f} {pts[0][1]:.0f}" + "".join(
+            f" H{x1:.0f}" if abs(y1 - y0) < 0.01 else f" V{y1:.0f}" for (_, y0), (x1, y1) in zip(pts, pts[1:]))
+        svg.append(f'<path class="d-arrow" d="{d}" marker-end="url(#{marker})"/>')
+    svg += out
+    said = []
+    for box in boxes:
+        held = ", ".join(it["label"] + (f" ({it['state']})" if it["state"] else "") for it in box["items"])
+        said.append(f"{box['label']}" + (f" holds {held}" if held else (f" ({box['note']})" if box["note"] else "")))
+    ids = {n["id"]: n["label"] for n in nodes} | {i["id"]: i["label"] for i in item_of.values()}
+    said += [f"{ids[a['from']]} points to {ids[a['to']]}" + (f" ({a['label']})" if a["label"] else "") for a in arrows]
+    aria = f"{title}: " + "; ".join(said) + "."
+    return "".join(svg), bottom, aria
+
+
+def b_diagram(v, p):
+    """Boxes and arrows as inline SVG: one or two stacked panels (before and after, or how the parts connect)."""
+    v = obj(v, p)
+    VISUAL["css"] = True
+    VISUAL["diagrams"] += 1
+    top, parts, aria = 0, [], []
+    for k, pv in enumerate(lst(v.get("panels"), p + ".panels", 1, 2)):
+        svg, bottom, said = diagram_panel(pv, f"{p}.panels[{k}]", top, k == 0)
+        parts.append(svg)
+        aria.append(said)
+        top = bottom + 30
+    title = s(v.get("title"), p + ".title", limit=200)
+    desc = f"{plain(title)}. " + " ".join(aria)
+    marker = (f'<defs><marker id="ah{VISUAL["diagrams"]}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" '
+              f'markerHeight="7" orient="auto"><path class="d-head" d="M0 0L10 5L0 10z"/></marker></defs>')
+    svg = (f'<svg class="v" viewBox="0 0 400 {top}" role="img" aria-label="{html.escape(desc)}">{marker}'
+           + "".join(parts) + "</svg>")
+    return figure(v, p, svg)
+
+
+def b_choices(v, p):
+    """Decisions already made: what was chosen, the option turned down, why, and how to undo it.
+    Not the decision block, which asks the owner."""
+    VISUAL["css"] = True
+    out = []
+    for i, c in enumerate(lst(v, p, 1, 12)):
+        q = f"{p}[{i}]"
+        c = obj(c, q)
+        rows = [("Chosen", c.get("chose"), "chose"), ("Not chosen", c.get("not_chosen"), "not_chosen"),
+                ("Why", c.get("why"), "why"), ("Undo", c.get("undo"), "undo"), ("Cost", c.get("cost"), "cost"),
+                ("Open", c.get("open"), "open")]
+        dl = "".join(f"<dt>{label}</dt><dd>{fact(value, f'{q}.{key}')}</dd>" for label, value, key in rows
+                     if value is not None or key in ("not_chosen", "why"))
+        out.append(f'<div class="card"><h3>{inline(s(c.get("title"), q + ".title", limit=200))}</h3>'
+                   f'<dl class="picks">{dl}</dl></div>')
+    return f'<div class="grid">{"".join(out)}</div>'
+
+
+SIDE_VISUALS = ("columns", "diagram", "bars", "split", "line")
+
+
+def b_side(v, p):
+    """A picture beside its text at 900 px and wider (stacked on a phone): visual: {one block}, blocks: [text, cards...]."""
+    v = obj(v, p)
+    VISUAL["css"] = True
+    vis = obj(v.get("visual"), p + ".visual")
+    need(len(vis) == 1, p + ".visual", "must have exactly one block, one of: " + ", ".join(SIDE_VISUALS))
+    (name, value), = vis.items()
+    need(name in SIDE_VISUALS, p + ".visual", f"unknown visual {name!r}; use one of: " + ", ".join(SIDE_VISUALS))
+    picture = BLOCKS[name](value, f"{p}.visual.{name}")
+    rest = [render(b, f"{p}.blocks[{i}]", False) for i, b in enumerate(lst(v.get("blocks"), p + ".blocks", 1, 8))]
+    return f'<div class="side">{picture}<div>{"".join(rest)}</div></div>'
 
 
 def b_table(v, p):
@@ -375,6 +737,16 @@ def b_slider(v, p):
 BLOCKS = {name[2:]: fn for name, fn in globals().items() if name.startswith("b_")}
 
 
+def render(blk, bq, allow_side=True):
+    """One block: a mapping with exactly one key, the block name."""
+    blk = obj(blk, bq)
+    need(len(blk) == 1, bq, "must have exactly one block type, e.g. {text: ...}")
+    (name, value), = blk.items()
+    need(name in BLOCKS and (allow_side or name != "side"), bq,
+         f"unknown block {name!r}; use one of: " + ", ".join(sorted(b for b in BLOCKS if allow_side or b != "side")))
+    return BLOCKS[name](value, f"{bq}.{name}")
+
+
 def slider_script():
     if not SLIDERS:
         return ""
@@ -387,8 +759,13 @@ def slider_script():
             "r.textContent=+f(v).toFixed(2)};i.addEventListener('input',go)}</script>")
 
 
+def hue_style():
+    return f"<style>:root{{--hue:{VISUAL['hue']};--shift:0}}</style>\n" if VISUAL["hue"] is not None else ""
+
+
 def build(src):
     SLIDERS.clear()
+    VISUAL.update(css=False, diagrams=0, hue=None)
     src = obj(src, "source")
     kind = s(src.get("kind"), "kind", limit=20).lower()
     need(kind in KINDS, "kind", "must be one of " + ", ".join(sorted(KINDS)))
@@ -405,18 +782,16 @@ def build(src):
         stats = '<div class="stats">' + "".join(
             f'<div class="stat"><b>{html.escape(s(obj(st, f"stats[{i}]").get("n"), f"stats[{i}].n", limit=12))}</b>'
             f'{html.escape(s(st.get("label"), f"stats[{i}].label", limit=40))}</div>' for i, st in enumerate(items)) + "</div>"
+    hue = src.get("hue")
+    if hue is not None:  # optional: this report's own colour, 0 to 360 (DESIGN.md "Worlds")
+        need(num(hue, "hue") == int(hue) and 0 <= hue <= 360, "hue", "must be a whole number from 0 to 360")
+        VISUAL["hue"] = int(hue)
     sections = []
     for i, sec in enumerate(lst(src.get("sections"), "sections", 1, 20)):
         q = f"sections[{i}]"
         sec = obj(sec, q)
-        blocks = []
-        for j, blk in enumerate(lst(sec.get("blocks"), q + ".blocks", 1, 30)):
-            bq = f"{q}.blocks[{j}]"
-            blk = obj(blk, bq)
-            need(len(blk) == 1, bq, "must have exactly one block type, e.g. {text: ...}")
-            (name, value), = blk.items()
-            need(name in BLOCKS, bq, f"unknown block {name!r}; use one of: " + ", ".join(sorted(BLOCKS)))
-            blocks.append(BLOCKS[name](value, f"{bq}.{name}"))
+        blocks = [render(blk, f"{q}.blocks[{j}]")
+                  for j, blk in enumerate(lst(sec.get("blocks"), q + ".blocks", 1, 30))]
         sections.append(f'<section>\n<h2>{inline(s(sec.get("title"), q + ".title", limit=120))}</h2>\n'
                         + "\n".join(blocks) + "\n</section>")
     foot = src.get("footer")
@@ -440,7 +815,7 @@ def build(src):
 <title>{html.escape(title)}</title>
 {meta}
 <link rel="stylesheet" href="/_/tokens.css">
-</head><body><main>
+{hue_style()}{VISUAL_CSS if VISUAL["css"] else ""}</head><body><main>
 <header class="hero">
 <p class="kicker">{kicker}</p>
 <h1>{html.escape(title)}</h1>

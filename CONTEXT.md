@@ -69,3 +69,10 @@ build the decision ledger (an answer on the page or in chat closes the card ever
 opens an issue in the page's repo; card quality is scored weekly in the morning report. Owner on the scoring: "Don't
 select the model. Select 'Use G2K' and select a specific threshold, and we'll select a model." Agents name a G2K
 quality threshold, never a model.
+
+Owner decisions, Dec 15, 2026: reports were too thin (little explanation, no charts or diagrams). Every report explains the
+mechanism and the reasons (facts alone do not pass); is written for a cold read (background first); every decision gets a
+report with the option turned down, the reason and the undo; pictures carry the page; a repeating log or status loop is
+not a report. The answer fits one screen and nothing else is capped: length follows the subject. The bar is the page he
+called "much better" (11:36 AM PT), https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/, now
+`template/finished-work.yaml` (R-53). A publish check that refuses thin pages is not built: it waits for his decision (R-54).
