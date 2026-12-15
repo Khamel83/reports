@@ -39,6 +39,7 @@ one line per problem otherwise.
 """
 import datetime
 import html
+from html.parser import HTMLParser
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -77,13 +78,68 @@ def cards(page):
         yield (words(head.group(1)) if head else ""), choices, card
 
 
-def meta(page, name):
-    found = re.search(r'<meta\b[^>]*\bname="%s"[^>]*\bcontent="([^"]*)"' % re.escape(name), page)
-    return html.unescape(found.group(1)).strip() if found else ""
+class Scan(HTMLParser):
+    """One pass over the page with the standard HTML parser, so attribute order, quote style and case do not matter.
 
+    It collects the meta tags, whether a picture exists, the text of each `<section data-part>`, whether a decisions
+    section holds a choices card, and the number of decision cards. Text in script and style is not read; comments
+    never reach the handlers.
+    """
+    PICTURES = {"bars", "split", "flow", "timeline"}
 
-def has_class(name):
-    return r'class="(?:[^"]*\s)?%s(?:\s[^"]*)?"' % name
+    def __init__(self, page):
+        super().__init__(convert_charrefs=True)
+        self.meta, self.text, self.picture, self.choice, self.asks = {}, {}, False, False, 0
+        self._open, self._skip, self._charts = [], 0, []  # open sections (part or None), script/style depth, open figures
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        classes = set(a.get("class", "").split())
+        if tag in ("script", "style"):
+            self._skip += 1
+        elif tag == "meta":
+            name = a.get("name", "").strip().lower()
+            if name and name not in self.meta:
+                self.meta[name] = a.get("content", "").strip()
+        elif tag == "section":
+            part = a.get("data-part", "").strip().lower()
+            self._open.append(part or None)
+            if part:
+                self.text.setdefault(part, []).append([])
+        elif tag == "figure":
+            self._charts.append("chart" in classes)
+        elif tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts)):
+            self.picture = True
+        if classes & self.PICTURES:
+            self.picture = True
+        if {"card", "ask"} <= classes and "data-choices" in a:
+            self.asks += 1
+        if {"card", "choice"} <= classes and "decisions" in self._open:
+            self.choice = True
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+        elif tag == "section" and self._open:
+            self._open.pop()
+        elif tag == "figure" and self._charts:
+            self._charts.pop()
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        for part in {p for p in self._open if p}:
+            self.text[part][-1].append(data)
+
+    def words(self, part):
+        """Word count of the longest section with this part."""
+        return max((len(" ".join(chunks).split()) for chunks in self.text.get(part, [])), default=0)
 
 
 def created_day(value):
@@ -100,30 +156,23 @@ def created_day(value):
 
 def thin_problems(page, always=False):
     """Problems of a thin page. `always` skips the date test (the builder checks its own output on any date)."""
-    kind = meta(page, "report:kind").strip().lower() or "report"  # no kind is kind report, as in bin/report-index
-    created = created_day(meta(page, "report:created"))
+    try:
+        scan = Scan(page)
+    except Exception as err:  # a page the parser cannot read is refused, never passed
+        return [f"the page is not readable HTML ({type(err).__name__}); fix the markup"]
+    kind = scan.meta.get("report:kind", "").lower() or "report"  # no kind is kind report, as in bin/report-index
+    created = created_day(scan.meta.get("report:created", ""))
     if kind in EXEMPT_KINDS or not (always or not created or created >= THIN_FROM):
         return []
-    body = re.sub(r"<!--.*?-->", "", re.sub(r"<(script|style)\b.*?</\1\s*>", "", page, flags=re.S | re.I), flags=re.S)
     out = []
-    figure = re.search(r"<figure\b[^>]*%s[^>]*>(?:(?!</figure>).)*<svg\b" % has_class("chart"), body, re.S)
-    picture = (figure or re.search(r'<svg\b[^>]*\brole="img"', body)
-               or re.search(r"<[a-z0-9]+\b[^>]*%s" % "(?:%s)" % "|".join(has_class(c) for c in ("bars", "split", "flow", "timeline")), body))
-    if not picture:
+    if not scan.picture:
         out.append("no picture: add a chart or diagram (columns, bars, split, line, diagram, flow, timeline)")
-    sections = {}
-    for attrs, inner in re.findall(r"<section\b([^>]*)>(.*?)</section>", body, re.S):
-        part = re.search(r'data-part="([a-z]+)"', attrs)
-        if part:
-            sections.setdefault(part.group(1), []).append(inner)
-    if not any(len(words(inner).split()) >= BACKGROUND_WORDS for inner in sections.get("background", [])):
+    if scan.words("background") < BACKGROUND_WORDS:
         out.append("no background section: say what the thing is and why this happened, for a reader who did not watch "
                    f"the session (section part: background, {BACKGROUND_WORDS} words or more)")
     if kind in NEEDS_DECISIONS:
-        none = re.fullmatch(r"none:\s*(.+)", meta(page, "report:decisions"), re.I | re.S)
-        made = any(re.search(r"<div\b[^>]*%s" % has_class("choice"), inner) or list(cards(inner))
-                   for inner in sections.get("decisions", []))
-        if not (made or list(cards(page)) or (none and len(none.group(1).split()) >= 3)):
+        none = re.fullmatch(r"none:\s*(.+)", scan.meta.get("report:decisions", ""), re.I | re.S)
+        if not (scan.choice or scan.asks or (none and len(none.group(1).split()) >= 3)):
             out.append("no decisions section: show the decisions (section part: decisions, holding a choices block or a "
                        "decision card), or put a decision card anywhere on the page, or say why there are none "
                        '(<meta name="report:decisions" content="none: reason of 3 or more words">)')

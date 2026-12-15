@@ -88,6 +88,26 @@ class Check(unittest.TestCase):
         empty_kind = page(body, created=NEW, kind=" ")
         self.assertIn("no decisions section", rc.problems(empty_kind)[0])
 
+    def test_meta_and_markup_are_read_in_any_attribute_order_quote_style_and_case(self):
+        morning = ("<html><head><META content='morning' name='report:kind'><meta content=2026-12-16 name=report:created>"
+                   "</head><body><p>Hi</p></body></html>")
+        self.assertEqual(rc.problems(morning), [])  # exempt kind, content before name, single quotes
+        old = ('<html><head><meta content="2026-12-01" name="report:created"><meta content="plan" name="report:kind">'
+               "</head><body><p>Hi</p></body></html>")
+        self.assertEqual(rc.problems(old), [])  # an old page stays old
+        full = ("<html><head><meta content='status' name='report:kind'><meta content='2026-12-16' name='report:created'>"
+                "</head><body><SECTION class=x data-part='background'><p>" + "The worker turns each episode into text. " * 7
+                + "</p></SECTION><ul id=a class='wide bars'><li>a</li></ul></body></html>")
+        self.assertEqual(rc.problems(full), [])
+
+    def test_text_in_script_style_and_comments_is_not_background_or_a_picture(self):
+        filler = "word " * 60
+        fake = page('<section data-part="background"><script>' + filler + "</script><style>" + filler + "</style><!-- "
+                    + filler + ' <ul class="bars"></ul> --><p>Short.</p></section>', created=NEW, kind="status")
+        found = rc.problems(fake)
+        self.assertTrue(any("no picture" in p for p in found))
+        self.assertTrue(any("no background" in p for p in found))
+
     def test_full_new_page_passes(self):
         self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
 
