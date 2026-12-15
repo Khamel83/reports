@@ -125,6 +125,14 @@ class Check(unittest.TestCase):
         hollow = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"></div></section>',
                       created=NEW)
         self.assertTrue(any("no decisions section" in p for p in rc.problems(hollow)))
+        split = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"></div></section>'
+                     '<section data-part="decisions"><p>' + "word " * 30 + "</p></section>", created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(split)))  # card and words in different sections
+        outside = page(PICTURE + BACKGROUND + '<div class="card choice"><p>' + "word " * 30 + "</p></div>", created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(outside)))  # a card outside a decisions section
+        nested = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"><div><p>'
+                      + "word " * 6 + "</p></div><p>" + "word " * 6 + "</p></div></section>", created=NEW)
+        self.assertEqual(rc.problems(nested), [])  # nested tags inside the card are counted as the card's text
 
     def test_full_new_page_passes(self):
         self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])

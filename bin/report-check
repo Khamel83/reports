@@ -55,7 +55,7 @@ THIN_FROM = "2026-12-16"  # pages created on or after this day must pass the thi
 EXEMPT_KINDS = {"morning"}  # the morning report is made by a job from other reports; it has no picture or background of its own
 NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "report" is the kind finished work uses
 BACKGROUND_WORDS = 40
-DECISION_WORDS = 10  # a decisions section with a choices card says at least this much
+DECISION_WORDS = 10  # a choices card in a decisions section says at least this much, in the card itself
 FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
 EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
 PAIR = re.compile(r"<dt\b[^>]*>(.*?)</dt>\s*<dd\b([^>]*)>(.*?)</dd>", re.S)
@@ -92,6 +92,7 @@ class Scan(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.meta, self.text, self.picture, self.choice = {}, {}, False, False
         self._drawing = []  # open picture elements
+        self._card = None  # the open choices card in a decisions section
         self._open, self._skip, self._charts = [], 0, []  # open sections (part or None), script/style depth, open figures
         self.feed(page)
         self.close()
@@ -116,14 +117,23 @@ class Scan(HTMLParser):
             self.picture = True  # a picture element with at least one element in it; an empty one is not a picture
         if (tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts))) or classes & self.PICTURES:
             self._drawing.append(tag)
-        if {"card", "choice"} <= classes and "decisions" in self._open:
-            self.choice = True
+        if self._card:
+            if tag == self._card[0]:
+                self._card[1] += 1
+        elif {"card", "choice"} <= classes and "decisions" in self._open:
+            self._card = [tag, 1, []]  # tag, depth of that tag, text: the card must itself say enough
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
         self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if self._card and tag == self._card[0]:
+            self._card[1] -= 1
+            if self._card[1] == 0:
+                if len(" ".join(self._card[2]).split()) >= DECISION_WORDS:
+                    self.choice = True
+                self._card = None
         if tag in ("script", "style"):
             self._skip = max(0, self._skip - 1)
         elif tag == "section" and self._open:
@@ -136,6 +146,8 @@ class Scan(HTMLParser):
     def handle_data(self, data):
         if self._skip:
             return
+        if self._card:
+            self._card[2].append(data)
         for part in {p for p in self._open if p}:
             self.text[part][-1].append(data)
 
@@ -157,8 +169,10 @@ def created_day(value):
     day, clock, zone = found.groups()
     try:
         datetime.date.fromisoformat(day)
-        if clock:
-            datetime.time.fromisoformat(clock)
+        if clock:  # by hand: time.fromisoformat differs between Python versions (24:00)
+            parts = [int(x) for x in clock.split(".")[0].split(":")]
+            if parts[0] > 23 or parts[1] > 59 or (len(parts) > 2 and parts[2] > 59):
+                return ""
         if zone and zone != "Z":
             hours, minutes = int(zone[1:3]), int(zone[4:6])
             if hours > 14 or minutes > 59:
@@ -187,8 +201,7 @@ def thin_problems(page, always=False):
     if kind in NEEDS_DECISIONS:
         none = re.fullmatch(r"none:\s*(.+)", scan.meta.get("report:decisions", ""), re.I | re.S)
         asks = sum(1 for _ in cards(page))  # the same card selection as the decision-card check, which validates them
-        shown = scan.choice and scan.words("decisions") >= DECISION_WORDS
-        if not (shown or asks or (none and len(none.group(1).split()) >= 3)):
+        if not (scan.choice or asks or (none and len(none.group(1).split()) >= 3)):
             out.append("no decisions section: show the decisions (section part: decisions, holding a choices block or a "
                        "decision card), or put a decision card anywhere on the page, or say why there are none "
                        '(<meta name="report:decisions" content="none: reason of 3 or more words">)')

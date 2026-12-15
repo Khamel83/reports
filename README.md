@@ -64,7 +64,7 @@ thin (19 of 224 had any chart) and advice in the rules did not work. `bin/report
    the page; (c) `<meta name="report:decisions" content="none: reason of 3 or more words">` (builder top-level
    `decisions: "none: <reason>"`). Builder: `part: decisions` on the section.
 
-Applies to a new page: `report:created` is 2026-12-16 or later, or missing, or not a full real date (`YYYY-MM-DD`, with or without a time). A page with no `report:kind` is kind `report`. The builder always applies it. A date-time must be valid in full (time and offset too). An empty picture element is not a picture. A choices card counts only in a decisions section of 10 or more words, and only a real decision card (the card check's own selection) counts as a decision card.
+Applies to a new page: `report:created` is 2026-12-16 or later, or missing, or not a full real date (`YYYY-MM-DD`, with or without a time). A page with no `report:kind` is kind `report`. The builder always applies it. A date-time must be valid in full (time and offset too). An empty picture element is not a picture. A choices card counts only inside a decisions section and when the card itself holds 10 or more words, and only a real decision card (the card check's own selection) counts as a decision card.
 Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_FROM` to a far date (for example
 "2999-01-01"); the builder check goes with it only if you also remove the `thin_problems` call in `bin/report-build`.
 Record the change in CONTEXT.md.
