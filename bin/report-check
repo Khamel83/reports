@@ -23,8 +23,8 @@ THIN PAGES. Owner decision (Omar), Dec 15, 2026, 11:54 AM PT, in the reports ses
 refuses a new page with no picture, no background section, or (for a plan or finished work) no decisions section".
 Reason: pages were thin (19 of 224 had any chart) and the advice in the rules did not work. The rules apply only to a
 new page: `<meta name="report:created" content="YYYY-MM-DD">` on or after THIN_FROM. A page with no or an unreadable
-created date is new. Kind `morning` is exempt (EXEMPT_KINDS). Way back: set THIN_FROM to a date far ahead
-(or make EXEMPT_KINDS bigger); see README "The publisher refuses".
+created date is new. Kind `morning` is exempt (EXEMPT_KINDS). Way back: set THIN_ON = False (one switch for
+the publisher and the builder, every page); see README "The publisher refuses".
 
   1. Picture: an <svg> inside <figure class="chart"> or with role="img" that holds at least one drawn shape (rect,
      circle, ellipse, line, polyline, polygon, path); or an element with class bars, split, flow or timeline that
@@ -53,7 +53,8 @@ _loader = importlib.machinery.SourceFileLoader("report_reply_box", str(_here / "
 box = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_reply_box", _loader))
 _loader.exec_module(box)
 
-THIN_FROM = "2026-12-16"  # pages created on or after this day must pass the thin-page rules; set far ahead to turn off
+THIN_ON = True  # the way back: False turns the thin-page rules off everywhere (publisher and builder, every page)
+THIN_FROM = "2026-12-16"  # dated pages created on or after this day must pass the rules; undated pages always must
 EXEMPT_KINDS = {"morning"}  # the morning report is made by a job from other reports; it has no picture or background of its own
 NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "report" is the kind finished work uses
 BACKGROUND_WORDS = 40
@@ -199,6 +200,8 @@ def created_day(value):
 
 def thin_problems(page, always=False):
     """Problems of a thin page. `always` skips the date test (the builder checks its own output on any date)."""
+    if not THIN_ON:
+        return []
     try:
         scan = Scan(page)
     except Exception as err:  # a page the parser cannot read is refused, never passed

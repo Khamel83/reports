@@ -150,8 +150,9 @@ thin (19 of 224 had any chart) and advice in the rules did not work. `bin/report
    `decisions: "none: <reason>"`). Builder: `part: decisions` on the section.
 
 Applies to a new page: `report:created` is 2026-12-16 or later, or missing, or not a full real date (`YYYY-MM-DD`, with or without a time). A page with no `report:kind` is kind `report`. The builder always applies it. A date-time must be valid in full (time and offset too). A picture is an `<svg>` (in `figure.chart` or with `role="img"`) with at least one drawn shape (`rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`), or a `bars`, `split`, `flow` or `timeline` element with at least two items (`li`, `i`, `div`, `section`, `article`) and at least one word of text. This is a structural minimum; the check cannot judge whether a chart is a good one. A choices card counts only inside a decisions section and when the card itself holds 10 or more words, and only a real decision card (the card check's own selection) counts as a decision card.
-Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_FROM` to a far date (for example
-"2999-01-01"); the builder check goes with it only if you also remove the `thin_problems` call in `bin/report-build`.
+Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_ON = False`.
+That one switch turns the three rules off in the publisher and in the builder, for every page (dated, undated, any kind);
+the decision-card check stays on. `THIN_FROM` only moves the start day for dated pages and is not the way back.
 Record the change in CONTEXT.md.
 
 A slug with a receipt in state `delivered` whose `delivered_at` is before the start day (LA date) still republishes without these rules; the request time is not used (`published_before` in `bin/report-queue`), so a job that updates one old page keeps working until its owner changes it. Kind `report` needs decisions too: finished work uses it.

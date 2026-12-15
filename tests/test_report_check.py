@@ -134,6 +134,19 @@ class Check(unittest.TestCase):
                       + "word " * 6 + "</p></div><p>" + "word " * 6 + "</p></div></section>", created=NEW)
         self.assertEqual(rc.problems(nested), [])  # nested tags inside the card are counted as the card's text
 
+    def test_the_one_switch_turns_the_rules_off_for_every_page(self):
+        undated = "<html><body><p>Hi</p></body></html>"
+        builder_date = page("<p>Hi</p>", created="Dec 15, 2026")
+        self.assertTrue(rc.thin_problems(undated) and rc.thin_problems(builder_date) and rc.thin_problems(undated, always=True))
+        rc.THIN_ON = False
+        try:
+            for case in (undated, builder_date, page("<p>Hi</p>", created=NEW)):
+                self.assertEqual(rc.thin_problems(case), [])
+                self.assertEqual(rc.thin_problems(case, always=True), [])
+            self.assertTrue(rc.problems(page('<div class="card ask" data-choices="Yes|No"><h3>Go?</h3></div>')))  # cards stay on
+        finally:
+            rc.THIN_ON = True
+
     def test_full_new_page_passes(self):
         self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
 
