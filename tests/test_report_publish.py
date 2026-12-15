@@ -22,6 +22,7 @@ EXPLAINER = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="report:created" content="2026-12-01">
 <title>How the queue works</title>
 <link rel="stylesheet" href="kit.css" data-ve-kit>
 <style>body{margin:0}</style>
@@ -217,7 +218,7 @@ class PublishStylesheet(unittest.TestCase):
 
     def test_edge_beacon_preserves_report_integrity(self):
         normalize = runpy.run_path(os.path.join(ROOT, "bin", "report-queue"))["normalize_live"]
-        expected = b"<html><body>Original</body></html>"
+        expected = b'<html><head><meta name="report:created" content="2026-12-01"></head><body>Original</body></html>'
         beacon = (b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vabcdef" '
                   b'integrity="sha384-YWJjZA==" data-cf-beacon=\'{"x":1}\' crossorigin="anonymous"></script>\n')
         live = expected.replace(b"</body>", beacon + b"</body>")
