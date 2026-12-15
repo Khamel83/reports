@@ -37,6 +37,7 @@ Every field has at least 3 words, and "unknown", "tbd", "n/a" are not answers: f
 `bin/report-build` writes this markup from a `decision` block. Exit 0 and no output when the page passes; exit 1 and
 one line per problem otherwise.
 """
+import datetime
 import html
 import importlib.machinery
 import importlib.util
@@ -85,11 +86,23 @@ def has_class(name):
     return r'class="(?:[^"]*\s)?%s(?:\s[^"]*)?"' % name
 
 
+def created_day(value):
+    """YYYY-MM-DD of a full ISO date or date-time that is a real day; "" for anything else (the page is then new)."""
+    found = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?", value.strip())
+    if not found:
+        return ""
+    try:
+        datetime.date.fromisoformat(found.group(1))
+    except ValueError:
+        return ""
+    return found.group(1)
+
+
 def thin_problems(page, always=False):
     """Problems of a thin page. `always` skips the date test (the builder checks its own output on any date)."""
-    kind = meta(page, "report:kind").lower()
-    created = re.match(r"\d{4}-\d{2}-\d{2}", meta(page, "report:created"))
-    if kind in EXEMPT_KINDS or not (always or not created or created.group(0) >= THIN_FROM):
+    kind = meta(page, "report:kind").strip().lower() or "report"  # no kind is kind report, as in bin/report-index
+    created = created_day(meta(page, "report:created"))
+    if kind in EXEMPT_KINDS or not (always or not created or created >= THIN_FROM):
         return []
     body = re.sub(r"<!--.*?-->", "", re.sub(r"<(script|style)\b.*?</\1\s*>", "", page, flags=re.S | re.I), flags=re.S)
     out = []

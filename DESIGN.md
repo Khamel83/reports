@@ -149,7 +149,7 @@ thin (19 of 224 had any chart) and advice in the rules did not work. `bin/report
    the page; (c) `<meta name="report:decisions" content="none: reason of 3 or more words">` (builder top-level
    `decisions: "none: <reason>"`). Builder: `part: decisions` on the section.
 
-Applies to a new page: `report:created` is 2026-12-16 or later, or missing or unreadable. The builder always applies it.
+Applies to a new page: `report:created` is 2026-12-16 or later, or missing, or not a full real date (`YYYY-MM-DD`, with or without a time). A page with no `report:kind` is kind `report`. The builder always applies it.
 Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_FROM` to a far date (for example
 "2999-01-01"); the builder check goes with it only if you also remove the `thin_problems` call in `bin/report-build`.
 Record the change in CONTEXT.md.

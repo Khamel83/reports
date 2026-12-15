@@ -1,5 +1,5 @@
 # Handoff
-## Report standard and enforcement 2026-12-15 (1:20 PM PT)
+## Report standard and enforcement 2026-12-15 (1:16 PM PT)
 Owner, Dec 15: reports were thin (19 of 224 pages had any chart). He accepted
 https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/ as the bar and said yes to two rules (CONTEXT.md).
 - Done: builder blocks `columns`, `diagram`, `choices`, `side` and `template/finished-work.yaml` (#77, merged 11:52 AM PT).

@@ -72,6 +72,22 @@ class Check(unittest.TestCase):
         self.assertTrue(rc.problems(page("<p>Hi</p>", created="")))  # no or unreadable date: new
         self.assertTrue(rc.problems(page("<p>Hi</p>", created="Dec 20, 2026")))
 
+    def test_a_date_that_is_not_a_real_full_date_makes_the_page_new(self):
+        for bad in ("2026-02-99", "2026-01-01garbage", "2026-13-01", "Dec 1, 2026", "", "2026-1-1"):
+            self.assertTrue(any("no picture" in p for p in rc.problems(page("<p>Hi</p>", created=bad))), bad)
+        for old in ("2026-12-01", "2026-12-01T10:00:00-08:00", "2026-12-15 09:30"):
+            self.assertEqual(rc.problems(page("<p>Hi</p>", created=old)), [], old)
+
+    def test_a_page_with_no_kind_is_a_report_and_needs_decisions(self):
+        body = PICTURE + BACKGROUND
+        no_kind = page(body, created=NEW).replace('<meta name="report:kind" content="plan">', "")
+        self.assertNotIn("report:kind", no_kind)
+        found = rc.problems(no_kind)
+        self.assertEqual(len(found), 1)
+        self.assertIn("no decisions section", found[0])
+        empty_kind = page(body, created=NEW, kind=" ")
+        self.assertIn("no decisions section", rc.problems(empty_kind)[0])
+
     def test_full_new_page_passes(self):
         self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
 

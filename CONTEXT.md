@@ -80,6 +80,6 @@ Owner decision, Dec 15, 2026, 11:54 AM PT (reports session, "yes to both"): the 
 no background section, or (for a plan or finished work) no decisions section; a stop-hook rule in Infra is the second part
 (R-54). The check is in `bin/report-check` (`THIN_FROM` 2026-12-16; kind `morning` exempt; rules in README "The publisher refuses").
 
-Verified state, Dec 15, 2026, 1:20 PM PT: the stop-hook rule is live on forge (Infra #3344). Owner replies to pages
+Verified state, Dec 15, 2026, 1:16 PM PT: the stop-hook rule is live on forge (Infra #3344). Owner replies to pages
 written by Codex sessions went to the wrong pane (Codex's shared daemon carries one stale `HERDR_PANE_ID`); the fix is
 Infra #3352, and until it is live a Codex page's reply must be checked with `bin/report-replies`.
