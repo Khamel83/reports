@@ -31,7 +31,7 @@ def page(body, created="2026-12-01", kind="plan", extra=""):
 BACKGROUND = ('<section data-part="background"><h2>Background</h2><p>' + "The worker turns each episode into text. " * 7
               + "</p></section>")
 PICTURE = '<figure class="chart"><figcaption>Cost</figcaption><ul class="bars"><li style="--v:1"><span>a</span><b>1</b></li></ul></figure>'
-CHOICE = '<section data-part="decisions"><h2>Decisions</h2><div class="card choice"><h3>Raise the limit</h3></div></section>'
+CHOICE = '<section data-part="decisions"><h2>Decisions</h2><div class="card choice"><h3>Raise the limit</h3><dl><dt>Not chosen</dt><dd>Turn off the live watch of the library.</dd><dt>Why</dt><dd>New media would appear late.</dd></dl></div></section>'
 NEW = "2026-12-16"
 
 
@@ -75,7 +75,10 @@ class Check(unittest.TestCase):
     def test_a_date_that_is_not_a_real_full_date_makes_the_page_new(self):
         for bad in ("2026-02-99", "2026-01-01garbage", "2026-13-01", "Dec 1, 2026", "", "2026-1-1"):
             self.assertTrue(any("no picture" in p for p in rc.problems(page("<p>Hi</p>", created=bad))), bad)
-        for old in ("2026-12-01", "2026-12-01T10:00:00-08:00", "2026-12-15 09:30"):
+        for bad in ("2026-12-01T99:99", "2026-12-01T24:00", "2026-12-01T10:61", "2026-12-01T10:00:00+99:00",
+                    "2026-12-01T10:00:00-08:99", "2026-12-01T10", "2026-12-01Z"):
+            self.assertTrue(any("no picture" in p for p in rc.problems(page("<p>Hi</p>", created=bad))), bad)
+        for old in ("2026-12-01", "2026-12-01T10:00:00-08:00", "2026-12-15 09:30", "2026-12-01T10:00:00.25Z"):
             self.assertEqual(rc.problems(page("<p>Hi</p>", created=old)), [], old)
 
     def test_a_page_with_no_kind_is_a_report_and_needs_decisions(self):
@@ -108,6 +111,21 @@ class Check(unittest.TestCase):
         self.assertTrue(any("no picture" in p for p in found))
         self.assertTrue(any("no background" in p for p in found))
 
+    def test_only_a_real_decision_card_counts_as_a_decision(self):
+        body = PICTURE + BACKGROUND
+        fake = page(body + '<span class="card ask" data-choices="A|B"></span>', created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(fake)))
+        real = page(body + GOOD, created=NEW)
+        self.assertEqual(rc.problems(real), [])
+
+    def test_empty_picture_and_empty_choice_card_do_not_count(self):
+        empty = page('<ul class="bars"></ul><figure class="chart"><svg role="img"></svg></figure>' + BACKGROUND,
+                     created=NEW, kind="status")
+        self.assertTrue(any("no picture" in p for p in rc.problems(empty)))
+        hollow = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"></div></section>',
+                      created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(hollow)))
+
     def test_full_new_page_passes(self):
         self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
 
@@ -125,12 +143,12 @@ class Check(unittest.TestCase):
     def test_what_counts_as_a_picture(self):
         def thin(body):
             return [p for p in rc.problems(page(body + BACKGROUND, created=NEW, kind="status")) if "picture" in p]
-        self.assertEqual(thin('<figure class="chart"><svg viewBox="0 0 1 1"></svg></figure>'), [])
-        self.assertEqual(thin('<svg role="img" aria-label="x"></svg>'), [])
+        self.assertEqual(thin('<figure class="chart"><svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg></figure>'), [])
+        self.assertEqual(thin('<svg role="img" aria-label="x"><path d="M0 0L1 1"/></svg>'), [])
         self.assertEqual(thin('<div class="wide split"><i></i></div>'), [])
-        self.assertEqual(thin('<div class="flow"></div>'), [])
-        self.assertEqual(thin('<ol class="timeline"></ol>'), [])
-        self.assertTrue(thin('<svg viewBox="0 0 1 1"></svg>'))  # an icon is not a chart
+        self.assertEqual(thin('<div class="flow"><div><h3>a</h3></div></div>'), [])
+        self.assertEqual(thin('<ol class="timeline"><li>a</li></ol>'), [])
+        self.assertTrue(thin('<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'))  # an icon is not a chart
         self.assertTrue(thin('<ol class="steps"><li>x</li></ol><table><tr><td>1</td></tr></table><div class="stat">3</div>'))
         self.assertTrue(thin("<style>.bars{}</style><script>var a='class=\"bars\"'</script>"))
         self.assertTrue(thin('<div class="crossbars"></div>'))

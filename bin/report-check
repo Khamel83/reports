@@ -55,6 +55,7 @@ THIN_FROM = "2026-12-16"  # pages created on or after this day must pass the thi
 EXEMPT_KINDS = {"morning"}  # the morning report is made by a job from other reports; it has no picture or background of its own
 NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "report" is the kind finished work uses
 BACKGROUND_WORDS = 40
+DECISION_WORDS = 10  # a decisions section with a choices card says at least this much
 FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
 EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
 PAIR = re.compile(r"<dt\b[^>]*>(.*?)</dt>\s*<dd\b([^>]*)>(.*?)</dd>", re.S)
@@ -82,14 +83,15 @@ class Scan(HTMLParser):
     """One pass over the page with the standard HTML parser, so attribute order, quote style and case do not matter.
 
     It collects the meta tags, whether a picture exists, the text of each `<section data-part>`, whether a decisions
-    section holds a choices card, and the number of decision cards. Text in script and style is not read; comments
+    section holds a choices card. Text in script and style is not read; comments
     never reach the handlers.
     """
     PICTURES = {"bars", "split", "flow", "timeline"}
 
     def __init__(self, page):
         super().__init__(convert_charrefs=True)
-        self.meta, self.text, self.picture, self.choice, self.asks = {}, {}, False, False, 0
+        self.meta, self.text, self.picture, self.choice = {}, {}, False, False
+        self._drawing = []  # open picture elements
         self._open, self._skip, self._charts = [], 0, []  # open sections (part or None), script/style depth, open figures
         self.feed(page)
         self.close()
@@ -110,12 +112,10 @@ class Scan(HTMLParser):
                 self.text.setdefault(part, []).append([])
         elif tag == "figure":
             self._charts.append("chart" in classes)
-        elif tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts)):
-            self.picture = True
-        if classes & self.PICTURES:
-            self.picture = True
-        if {"card", "ask"} <= classes and "data-choices" in a:
-            self.asks += 1
+        if self._drawing:
+            self.picture = True  # a picture element with at least one element in it; an empty one is not a picture
+        if (tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts))) or classes & self.PICTURES:
+            self._drawing.append(tag)
         if {"card", "choice"} <= classes and "decisions" in self._open:
             self.choice = True
 
@@ -130,6 +130,8 @@ class Scan(HTMLParser):
             self._open.pop()
         elif tag == "figure" and self._charts:
             self._charts.pop()
+        if self._drawing and self._drawing[-1] == tag:
+            self._drawing.pop()
 
     def handle_data(self, data):
         if self._skip:
@@ -143,15 +145,27 @@ class Scan(HTMLParser):
 
 
 def created_day(value):
-    """YYYY-MM-DD of a full ISO date or date-time that is a real day; "" for anything else (the page is then new)."""
-    found = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?", value.strip())
+    """YYYY-MM-DD of a full, real ISO date or date-time; "" for anything else (the page is then new).
+
+    Accepted: 2026-12-01, 2026-12-01T10:00, 2026-12-01 10:00:00.5, each date-time with Z or +HH:MM at the end.
+    The whole value is validated (month, day, hour, minute, second, offset), not only its date part.
+    """
+    value = value.strip()
+    found = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?)(Z|[+-]\d{2}:\d{2})?)?", value)
     if not found:
         return ""
+    day, clock, zone = found.groups()
     try:
-        datetime.date.fromisoformat(found.group(1))
+        datetime.date.fromisoformat(day)
+        if clock:
+            datetime.time.fromisoformat(clock)
+        if zone and zone != "Z":
+            hours, minutes = int(zone[1:3]), int(zone[4:6])
+            if hours > 14 or minutes > 59:
+                return ""
     except ValueError:
         return ""
-    return found.group(1)
+    return day
 
 
 def thin_problems(page, always=False):
@@ -172,7 +186,9 @@ def thin_problems(page, always=False):
                    f"the session (section part: background, {BACKGROUND_WORDS} words or more)")
     if kind in NEEDS_DECISIONS:
         none = re.fullmatch(r"none:\s*(.+)", scan.meta.get("report:decisions", ""), re.I | re.S)
-        if not (scan.choice or scan.asks or (none and len(none.group(1).split()) >= 3)):
+        asks = sum(1 for _ in cards(page))  # the same card selection as the decision-card check, which validates them
+        shown = scan.choice and scan.words("decisions") >= DECISION_WORDS
+        if not (shown or asks or (none and len(none.group(1).split()) >= 3)):
             out.append("no decisions section: show the decisions (section part: decisions, holding a choices block or a "
                        "decision card), or put a decision card anywhere on the page, or say why there are none "
                        '(<meta name="report:decisions" content="none: reason of 3 or more words">)')
