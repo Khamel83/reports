@@ -31,7 +31,7 @@ reason and the undo; pictures carry the page (charts, diagrams); a repeating log
 answer fits one screen; below that there is no length limit. The bar is
 `template/finished-work.yaml` (the accepted page, as a builder source). Blocks `columns` (vertical bars), `diagram`
 (boxes and arrows, one or two panels), `choices` (decisions made) and `side` (picture beside text) build it:
-`bin/report-build template/finished-work.yaml -o page.html`. The detail is in `DESIGN.md`. No check refuses a thin page yet.
+`bin/report-build template/finished-work.yaml -o page.html`. The detail is in `DESIGN.md`. A new page with no picture, no background or no decisions is refused ("The publisher refuses").
 
 ## Decisions
 
@@ -46,6 +46,31 @@ block. `bin/report enqueue` and `publish` run the check on the submitted file be
 page is not queued, the command exits 1 and names each card and missing field. Cards without `data-choices` (bed
 items, morning cards) are notices and are not checked. The homepage "Needs you" list shows each card's question,
 About line and recommendation.
+
+## The publisher refuses
+
+Owner decision (Omar), Dec 15, 2026, 11:54 AM PT, in the reports session: "yes to both" to "The publisher refuses a new
+page with no picture, no background section, or (for a plan or finished work) no decisions section". Why: pages were
+thin (19 of 224 had any chart) and advice in the rules did not work. `bin/report-check` runs at `enqueue` and
+`publish` and refuses the page; `bin/report-build` runs the same function and stops the build.
+
+1. **Picture.** One of: an `<svg>` inside `<figure class="chart">` or with `role="img"`, or an element with class
+   `bars`, `split`, `flow` or `timeline`. Builder blocks: `columns`, `bars`, `split`, `line`, `diagram`, `flow`,
+   `timeline`. Steps, tables and stat tiles do not count.
+2. **Background.** `<section data-part="background">` with 40 words or more: what the thing is and why this happened,
+   for a reader who did not watch the session. Builder: `part: background` on the section.
+3. **Decisions**, only for kinds `plan`, `done`, `report`, `bed`, `review`, `decision` (a page with no kind is `report`). One of: (a) `<section data-part="decisions">`
+   that holds a `<div class="card choice">` (builder block `choices`) or a decision card; (b) any decision card on
+   the page; (c) `<meta name="report:decisions" content="none: reason of 3 or more words">` (builder top-level
+   `decisions: "none: <reason>"`). Builder: `part: decisions` on the section.
+
+Applies to a new page: `report:created` is 2026-12-16 or later, or missing, or not a full real date (`YYYY-MM-DD`, with or without a time). A page with no `report:kind` is kind `report`. The builder always applies it. A date-time must be valid in full (time and offset too). A picture is an `<svg>` (in `figure.chart` or with `role="img"`) with at least one drawn shape (`rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`), or a `bars`, `split`, `flow` or `timeline` element with at least two items (`li`, `i`, `div`, `section`, `article`) and at least one word of text. This is a structural minimum; the check cannot judge whether a chart is a good one. A choices card counts only inside a decisions section and when the card itself holds 10 or more words, and only a real decision card (the card check's own selection) counts as a decision card.
+Kind `morning` is exempt (`EXEMPT_KINDS`). Way back: in `bin/report-check`, set `THIN_ON = False`.
+That one switch turns the three rules off in the publisher and in the builder, for every page (dated, undated, any kind);
+the decision-card check stays on. `THIN_FROM` only moves the start day for dated pages and is not the way back.
+Record the change in CONTEXT.md.
+
+A slug with a receipt in state `delivered` whose `delivered_at` is before the start day (LA date) still republishes without these rules; the request time is not used (`published_before` in `bin/report-queue`), so a job that updates one old page keeps working until its owner changes it. Kind `report` needs decisions too: finished work uses it.
 
 ## Decision ledger
 

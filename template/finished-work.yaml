@@ -50,6 +50,7 @@ sections:
           - {label: "−18", title: Jellyfin moved, state: done, text: "Its library data went to the second disk. Jellyfin was off for 2 minutes 41 seconds."}
           - {label: "−29", title: Atlas old copies, state: now, text: "Copied to the second disk at 9:35 AM PT today. The old copies stay until a backup holds the new ones."}
   - title: Why it filled up
+    part: background               # required: what the thing is and why this happened (40 words or more)
     blocks:
       - text: "Forge has two disks. Everything was on the first one. The second one, a 458 GB SSD, was mounted under a different name than the plan said (`/mnt/scratch-ssd`, not `/mnt/fast`), so no project used it and no alarm watched it."
       - text: "You asked why this happens when Infra manages forge. Your rule of Dec 5 is \"Infra does not clean disks\": Infra only raises an alarm when a disk is 20% above its normal size. For this disk, normal is 115 GB, so the line is 138 GB. The alarm did go red. Nothing was set up to act on it."
@@ -138,6 +139,7 @@ sections:
           - {title: Removed, text: "First run: Sunday Dec 20."}
       - note: My first version would have deleted two images that were built on forge and exist nowhere else. A trial run showed that before anything was deleted, and check 2 was added.
   - title: Decisions made, and what was turned down
+    part: decisions                # required for a plan or finished work: a choices block or a decision card
     blocks:
       - choices:
           - title: Raise the watch limit

@@ -1,4 +1,21 @@
 # Handoff
+## Report standard and enforcement 2026-12-15 (1:16 PM PT)
+Owner, Dec 15: reports were thin (19 of 224 pages had any chart). He accepted
+https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/ as the bar and said yes to two rules (CONTEXT.md).
+- Done: builder blocks `columns`, `diagram`, `choices`, `side` and `template/finished-work.yaml` (#77, merged 11:52 AM PT).
+- Done: stop hook holds a "done" session that changed something and gave no report link (Infra #3344, live on forge
+  12:07 PM PT). The forge nightly `chezmoi-update` was stuck since 3:41 AM PT on a hand-copied hook; fixed by hand (R-59).
+- In flight: the publish check refuses thin pages from Dec 16 (#80; reviewer pass on 7b72968, then a TODO.md conflict
+  with main; merged main in and pushed). After merge: publish one page through it; a thin page must be refused.
+- In flight: replies to Codex-written pages went to the wrong pane (R-55); Infra #3352 makes `publish.sh` ask
+  `herdr-say --whoami` and record no pane when it cannot tell. After merge: run `systemctl --user start
+  chezmoi-update.service`, then publish from a Codex session and read the last row of
+  `~/.local/state/report-origins.jsonl`.
+- Open: R-56 to R-60 in TODO.md. Atlas still holds 29 GB of old copies on the forge root disk (Atlas #1384); root was
+  163 GB at 1:16 PM PT, the alarm line is 138 GB.
+Recheck: `gh pr view 80 -R Khamel83/reports --json state,mergedAt`; `gh pr view 3352 -R Khamel83/infra --json state,mergedAt`;
+`python3 bin/report-check <page.html>`; `journalctl --user -u report-push -n 5`.
+
 ## Morning report off the Mac 2026-12-14 (12:01 AM PT)
 Owner: "Let's get whatever we can off the Mac. It should be running on Forge like everything else." The morning
 report now runs on forge (`bed-morning.timer`, 5:00 AM PT; Infra #3274, timer live before merge). Mac launchd unload:

@@ -12,6 +12,7 @@ stats:
   - {n: "$1.20", label: saved a day}
 sections:
   - title: The answer
+    part: decisions                 # a plan or finished work needs a decisions section (a decision card or a choices block)
     blocks:
       - verdict: {title: Switch to batch, text: "Above 400 calls a day, batch costs less. The data below is fictional."}
       # A decision must make sense from its card alone, on a phone (owner, Dec 13, 2026). Every field is required;
@@ -27,6 +28,14 @@ sections:
           why: Nobody reads a transcript within the hour, so the delay costs nothing.
           if_no_answer: The worker stays on live calls.
           undo: One setting in the worker; switching back takes effect on the next call.
+  - title: Background
+    part: background                # required: what the thing is and why this happened, for a reader who did not watch (40 words or more)
+    blocks:
+      - text: >-
+          The transcript worker turns each podcast episode into text. Until now it asked the model service for one
+          answer per call and paid the live price. The service has added a batch price, which is lower but returns
+          answers up to one hour later. The owner reads transcripts the next morning, so the delay does not matter.
+          The numbers below are fictional and only show how a report page is built.
   - title: Evidence
     blocks:
       - bars:

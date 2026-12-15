@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""report-check <page.html>  — refuse a decision card that cannot be answered from the card alone.
+"""report-check <page.html>  — refuse a decision card that cannot be answered from the card alone, and a thin page.
 
 Owner decision, Dec 13, 2026, 11:22 PM PT (reply REPORTS-HASM on reports/review-reports-2026-12-13, CONTEXT.md):
 every decision must make sense from its card alone, on a phone, and the publisher refuses a page whose decision card
@@ -19,11 +19,29 @@ without data-choices are notices (bed items, morning cards) and are not checked.
     <dt>Undo</dt><dd data-f="undo">How to undo it, or "cannot be undone" and what it costs</dd>
   </dl>
 
+THIN PAGES. Owner decision (Omar), Dec 15, 2026, 11:54 AM PT, in the reports session: "yes to both" to "The publisher
+refuses a new page with no picture, no background section, or (for a plan or finished work) no decisions section".
+Reason: pages were thin (19 of 224 had any chart) and the advice in the rules did not work. The rules apply only to a
+new page: `<meta name="report:created" content="YYYY-MM-DD">` on or after THIN_FROM. A page with no or an unreadable
+created date is new. Kind `morning` is exempt (EXEMPT_KINDS). Way back: set THIN_ON = False (one switch for
+the publisher and the builder, every page); see README "The publisher refuses".
+
+  1. Picture: an <svg> inside <figure class="chart"> or with role="img" that holds at least one drawn shape (rect,
+     circle, ellipse, line, polyline, polygon, path); or an element with class bars, split, flow or timeline that
+     holds at least two items (li, i, div, section, article) and at least one word of text. Steps, tables and stat
+     tiles do not count. This is a structural minimum: the check cannot judge whether a chart is a good one.
+  2. Background: <section data-part="background"> of 40 words or more (what the thing is, why this happened).
+  3. Decisions, only for kinds in NEEDS_DECISIONS: one of (a) <section data-part="decisions"> holding a
+     <div class="card choice"> or a decision card, (b) any decision card, (c) <meta name="report:decisions"
+     content="none: reason of 3 words or more">.
+
 Every field has at least 3 words, and "unknown", "tbd", "n/a" are not answers: find the fact before you ask.
 `bin/report-build` writes this markup from a `decision` block. Exit 0 and no output when the page passes; exit 1 and
 one line per problem otherwise.
 """
+import datetime
 import html
+from html.parser import HTMLParser
 import importlib.machinery
 import importlib.util
 import pathlib
@@ -35,6 +53,12 @@ _loader = importlib.machinery.SourceFileLoader("report_reply_box", str(_here / "
 box = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_reply_box", _loader))
 _loader.exec_module(box)
 
+THIN_ON = True  # the way back: False turns the thin-page rules off everywhere (publisher and builder, every page)
+THIN_FROM = "2026-12-16"  # dated pages created on or after this day must pass the rules; undated pages always must
+EXEMPT_KINDS = {"morning"}  # the morning report is made by a job from other reports; it has no picture or background of its own
+NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "report" is the kind finished work uses
+BACKGROUND_WORDS = 40
+DECISION_WORDS = 10  # a choices card in a decisions section says at least this much, in the card itself
 FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
 EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
 PAIR = re.compile(r"<dt\b[^>]*>(.*?)</dt>\s*<dd\b([^>]*)>(.*?)</dd>", re.S)
@@ -58,7 +82,155 @@ def cards(page):
         yield (words(head.group(1)) if head else ""), choices, card
 
 
-def problems(page):
+class Scan(HTMLParser):
+    """One pass over the page with the standard HTML parser, so attribute order, quote style and case do not matter.
+
+    It collects the meta tags, whether a picture exists, the text of each `<section data-part>`, whether a decisions
+    section holds a choices card. Text in script and style is not read; comments
+    never reach the handlers.
+    """
+    PICTURES = {"bars", "split", "flow", "timeline"}
+    SHAPES = {"rect", "circle", "ellipse", "line", "polyline", "polygon", "path"}  # an svg needs one drawn shape
+    ITEMS = {"li", "i", "div", "section", "article"}  # bars, split, flow, timeline: two items and some text
+
+    def __init__(self, page):
+        super().__init__(convert_charrefs=True)
+        self.meta, self.text, self.picture, self.choice = {}, {}, False, False
+        self._drawing = []  # open picture elements
+        self._card = None  # the open choices card in a decisions section
+        self._open, self._skip, self._charts = [], 0, []  # open sections (part or None), script/style depth, open figures
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v or "") for k, v in attrs}
+        classes = set(a.get("class", "").split())
+        if tag in ("script", "style"):
+            self._skip += 1
+        elif tag == "meta":
+            name = a.get("name", "").strip().lower()
+            if name and name not in self.meta:
+                self.meta[name] = a.get("content", "").strip()
+        elif tag == "section":
+            part = a.get("data-part", "").strip().lower()
+            self._open.append(part or None)
+            if part:
+                self.text.setdefault(part, []).append([])
+        elif tag == "figure":
+            self._charts.append("chart" in classes)
+        for drawing in self._drawing:  # every open picture element counts what is inside it
+            if tag == drawing["tag"]:
+                drawing["depth"] += 1
+            if tag in drawing["marks"]:
+                drawing["count"] += 1
+        if tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts)):
+            self._drawing.append(dict(tag=tag, depth=1, marks=self.SHAPES, need=1, words=0, count=0, text=[]))
+        elif classes & self.PICTURES:
+            self._drawing.append(dict(tag=tag, depth=1, marks=self.ITEMS, need=2, words=1, count=0, text=[]))
+        if self._card:
+            if tag == self._card[0]:
+                self._card[1] += 1
+        elif {"card", "choice"} <= classes and "decisions" in self._open:
+            self._card = [tag, 1, []]  # tag, depth of that tag, text: the card must itself say enough
+
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag):
+        if self._card and tag == self._card[0]:
+            self._card[1] -= 1
+            if self._card[1] == 0:
+                if len(" ".join(self._card[2]).split()) >= DECISION_WORDS:
+                    self.choice = True
+                self._card = None
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+        elif tag == "section" and self._open:
+            self._open.pop()
+        elif tag == "figure" and self._charts:
+            self._charts.pop()
+        for drawing in [d for d in self._drawing if d["tag"] == tag]:
+            drawing["depth"] -= 1
+            if drawing["depth"] == 0:
+                self._drawing.remove(drawing)
+                if drawing["count"] >= drawing["need"] and len(" ".join(drawing["text"]).split()) >= drawing["words"]:
+                    self.picture = True
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._card:
+            self._card[2].append(data)
+        for drawing in self._drawing:
+            drawing["text"].append(data)
+        for part in {p for p in self._open if p}:
+            self.text[part][-1].append(data)
+
+    def words(self, part):
+        """Word count of the longest section with this part."""
+        return max((len(" ".join(chunks).split()) for chunks in self.text.get(part, [])), default=0)
+
+
+def created_day(value):
+    """YYYY-MM-DD of a full, real ISO date or date-time; "" for anything else (the page is then new).
+
+    Accepted: 2026-12-01, 2026-12-01T10:00, 2026-12-01 10:00:00.5, each date-time with Z or +HH:MM at the end.
+    The whole value is validated (month, day, hour, minute, second, offset), not only its date part.
+    """
+    value = value.strip()
+    found = re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?)(Z|[+-]\d{2}:\d{2})?)?", value)
+    if not found:
+        return ""
+    day, clock, zone = found.groups()
+    try:
+        datetime.date.fromisoformat(day)
+        if clock:  # by hand: time.fromisoformat differs between Python versions (24:00)
+            parts = [int(x) for x in clock.split(".")[0].split(":")]
+            if parts[0] > 23 or parts[1] > 59 or (len(parts) > 2 and parts[2] > 59):
+                return ""
+        if zone and zone != "Z":
+            hours, minutes = int(zone[1:3]), int(zone[4:6])
+            if hours > 14 or minutes > 59:
+                return ""
+    except ValueError:
+        return ""
+    return day
+
+
+def thin_problems(page, always=False):
+    """Problems of a thin page. `always` skips the date test (the builder checks its own output on any date)."""
+    if not THIN_ON:
+        return []
+    try:
+        scan = Scan(page)
+    except Exception as err:  # a page the parser cannot read is refused, never passed
+        return [f"the page is not readable HTML ({type(err).__name__}); fix the markup"]
+    kind = scan.meta.get("report:kind", "").lower() or "report"  # no kind is kind report, as in bin/report-index
+    created = created_day(scan.meta.get("report:created", ""))
+    if kind in EXEMPT_KINDS or not (always or not created or created >= THIN_FROM):
+        return []
+    out = []
+    if not scan.picture:
+        out.append("no picture: add a chart or diagram (columns, bars, split, line, diagram, flow, timeline)")
+    if scan.words("background") < BACKGROUND_WORDS:
+        out.append("no background section: say what the thing is and why this happened, for a reader who did not watch "
+                   f"the session (section part: background, {BACKGROUND_WORDS} words or more)")
+    if kind in NEEDS_DECISIONS:
+        none = re.fullmatch(r"none:\s*(.+)", scan.meta.get("report:decisions", ""), re.I | re.S)
+        asks = sum(1 for _ in cards(page))  # the same card selection as the decision-card check, which validates them
+        if not (scan.choice or asks or (none and len(none.group(1).split()) >= 3)):
+            out.append("no decisions section: show the decisions (section part: decisions, holding a choices block or a "
+                       "decision card), or put a decision card anywhere on the page, or say why there are none "
+                       '(<meta name="report:decisions" content="none: reason of 3 or more words">)')
+    return out
+
+
+def problems(page, always=False):
+    return card_problems(page) + thin_problems(page, always)
+
+
+def card_problems(page):
     out = []
     found = list(cards(page))
     if len(found) > box.MAX_ASKS:
@@ -103,13 +275,17 @@ def main(argv):
     if len(argv) != 2:
         print("usage: report-check <page.html>", file=sys.stderr)
         return 2
-    found = problems(pathlib.Path(argv[1]).read_text(encoding="utf-8"))
-    for line in found:
+    page = pathlib.Path(argv[1]).read_text(encoding="utf-8")
+    cards_bad, thin = card_problems(page), thin_problems(page)
+    for line in cards_bad + thin:
         print(f"report-check: {line}", file=sys.stderr)
-    if found:
+    if cards_bad:
         print("report-check: refused. Each decision must make sense from its card alone (README, \"Decisions\").",
               file=sys.stderr)
-    return 1 if found else 0
+    if thin:
+        print("report-check: refused. A new page needs a picture, a background section and, for a plan or finished work, "
+              "decisions (README, \"The publisher refuses\").", file=sys.stderr)
+    return 1 if cards_bad or thin else 0
 
 
 if __name__ == "__main__":

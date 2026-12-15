@@ -22,8 +22,17 @@ GOOD = ('<div class="card ask" data-choices="Keep it|Drop it"><h3>Keep the demo 
         '<dt>Undo</dt><dd data-f="undo">Add it back in one edit.</dd></dl></div>')
 
 
-def page(body):
-    return f'<html><head><meta name="report:kind" content="plan"></head><body><main>{body}</main></body></html>'
+def page(body, created="2026-12-01", kind="plan", extra=""):
+    """An old page by default (before THIN_FROM), so the card tests do not need a picture."""
+    return (f'<html><head><meta name="report:kind" content="{kind}"><meta name="report:created" content="{created}">'
+            f'{extra}</head><body><main>{body}</main></body></html>')
+
+
+BACKGROUND = ('<section data-part="background"><h2>Background</h2><p>' + "The worker turns each episode into text. " * 7
+              + "</p></section>")
+PICTURE = '<figure class="chart"><figcaption>Cost</figcaption><ul class="bars"><li style="--v:1"><span>a</span><b>1</b></li><li style="--v:.5"><span>b</span><b>2</b></li></ul></figure>'
+CHOICE = '<section data-part="decisions"><h2>Decisions</h2><div class="card choice"><h3>Raise the limit</h3><dl><dt>Not chosen</dt><dd>Turn off the live watch of the library.</dd><dt>Why</dt><dd>New media would appear late.</dd></dl></div></section>'
+NEW = "2026-12-16"
 
 
 class Check(unittest.TestCase):
@@ -52,6 +61,190 @@ class Check(unittest.TestCase):
 
     def test_more_cards_than_answer_controls(self):
         self.assertTrue(any("at most 12" in p for p in rc.problems(page(GOOD * 13))))
+
+    def test_old_page_with_nothing_passes_and_new_page_with_nothing_fails(self):
+        self.assertEqual(rc.problems(page("<p>Hi</p>", created="2026-12-15")), [])
+        text = "\n".join(rc.problems(page("<p>Hi</p>", created=NEW)))
+        for word in ("no picture", "no background section", "no decisions section"):
+            self.assertIn(word, text)
+        self.assertIn("(columns, bars, split, line, diagram, flow, timeline)", text)
+        self.assertIn("section part: background", text)
+        self.assertTrue(rc.problems(page("<p>Hi</p>", created="")))  # no or unreadable date: new
+        self.assertTrue(rc.problems(page("<p>Hi</p>", created="Dec 20, 2026")))
+
+    def test_a_date_that_is_not_a_real_full_date_makes_the_page_new(self):
+        for bad in ("2026-02-99", "2026-01-01garbage", "2026-13-01", "Dec 1, 2026", "", "2026-1-1"):
+            self.assertTrue(any("no picture" in p for p in rc.problems(page("<p>Hi</p>", created=bad))), bad)
+        for bad in ("2026-12-01T99:99", "2026-12-01T24:00", "2026-12-01T10:61", "2026-12-01T10:00:00+99:00",
+                    "2026-12-01T10:00:00-08:99", "2026-12-01T10", "2026-12-01Z"):
+            self.assertTrue(any("no picture" in p for p in rc.problems(page("<p>Hi</p>", created=bad))), bad)
+        for old in ("2026-12-01", "2026-12-01T10:00:00-08:00", "2026-12-15 09:30", "2026-12-01T10:00:00.25Z"):
+            self.assertEqual(rc.problems(page("<p>Hi</p>", created=old)), [], old)
+
+    def test_a_page_with_no_kind_is_a_report_and_needs_decisions(self):
+        body = PICTURE + BACKGROUND
+        no_kind = page(body, created=NEW).replace('<meta name="report:kind" content="plan">', "")
+        self.assertNotIn("report:kind", no_kind)
+        found = rc.problems(no_kind)
+        self.assertEqual(len(found), 1)
+        self.assertIn("no decisions section", found[0])
+        empty_kind = page(body, created=NEW, kind=" ")
+        self.assertIn("no decisions section", rc.problems(empty_kind)[0])
+
+    def test_meta_and_markup_are_read_in_any_attribute_order_quote_style_and_case(self):
+        morning = ("<html><head><META content='morning' name='report:kind'><meta content=2026-12-16 name=report:created>"
+                   "</head><body><p>Hi</p></body></html>")
+        self.assertEqual(rc.problems(morning), [])  # exempt kind, content before name, single quotes
+        old = ('<html><head><meta content="2026-12-01" name="report:created"><meta content="plan" name="report:kind">'
+               "</head><body><p>Hi</p></body></html>")
+        self.assertEqual(rc.problems(old), [])  # an old page stays old
+        full = ("<html><head><meta content='status' name='report:kind'><meta content='2026-12-16' name='report:created'>"
+                "</head><body><SECTION class=x data-part='background'><p>" + "The worker turns each episode into text. " * 7
+                + "</p></SECTION><ul id=a class='wide bars'><li>a</li><li>b</li></ul></body></html>")
+        self.assertEqual(rc.problems(full), [])
+
+    def test_text_in_script_style_and_comments_is_not_background_or_a_picture(self):
+        filler = "word " * 60
+        fake = page('<section data-part="background"><script>' + filler + "</script><style>" + filler + "</style><!-- "
+                    + filler + ' <ul class="bars"></ul> --><p>Short.</p></section>', created=NEW, kind="status")
+        found = rc.problems(fake)
+        self.assertTrue(any("no picture" in p for p in found))
+        self.assertTrue(any("no background" in p for p in found))
+
+    def test_only_a_real_decision_card_counts_as_a_decision(self):
+        body = PICTURE + BACKGROUND
+        fake = page(body + '<span class="card ask" data-choices="A|B"></span>', created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(fake)))
+        real = page(body + GOOD, created=NEW)
+        self.assertEqual(rc.problems(real), [])
+
+    def test_empty_picture_and_empty_choice_card_do_not_count(self):
+        empty = page('<ul class="bars"></ul><figure class="chart"><svg role="img"></svg></figure>' + BACKGROUND,
+                     created=NEW, kind="status")
+        self.assertTrue(any("no picture" in p for p in rc.problems(empty)))
+        hollow = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"></div></section>',
+                      created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(hollow)))
+        split = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"></div></section>'
+                     '<section data-part="decisions"><p>' + "word " * 30 + "</p></section>", created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(split)))  # card and words in different sections
+        outside = page(PICTURE + BACKGROUND + '<div class="card choice"><p>' + "word " * 30 + "</p></div>", created=NEW)
+        self.assertTrue(any("no decisions section" in p for p in rc.problems(outside)))  # a card outside a decisions section
+        nested = page(PICTURE + BACKGROUND + '<section data-part="decisions"><div class="card choice"><div><p>'
+                      + "word " * 6 + "</p></div><p>" + "word " * 6 + "</p></div></section>", created=NEW)
+        self.assertEqual(rc.problems(nested), [])  # nested tags inside the card are counted as the card's text
+
+    def test_the_one_switch_turns_the_rules_off_for_every_page(self):
+        undated = "<html><body><p>Hi</p></body></html>"
+        builder_date = page("<p>Hi</p>", created="Dec 15, 2026")
+        self.assertTrue(rc.thin_problems(undated) and rc.thin_problems(builder_date) and rc.thin_problems(undated, always=True))
+        rc.THIN_ON = False
+        try:
+            for case in (undated, builder_date, page("<p>Hi</p>", created=NEW)):
+                self.assertEqual(rc.thin_problems(case), [])
+                self.assertEqual(rc.thin_problems(case, always=True), [])
+            self.assertTrue(rc.problems(page('<div class="card ask" data-choices="Yes|No"><h3>Go?</h3></div>')))  # cards stay on
+        finally:
+            rc.THIN_ON = True
+
+    def test_full_new_page_passes(self):
+        self.assertEqual(rc.problems(page(PICTURE + BACKGROUND + CHOICE, created=NEW)), [])
+
+    def test_each_missing_part_is_named(self):
+        full = PICTURE + BACKGROUND + CHOICE
+        for drop, word in ((PICTURE, "no picture"), (BACKGROUND, "no background"), (CHOICE, "no decisions")):
+            found = rc.problems(page(full.replace(drop, ""), created=NEW))
+            self.assertEqual(len(found), 1, found)
+            self.assertIn(word, found[0])
+        short = BACKGROUND.replace("The worker turns each episode into text. " * 7, "Too short.")
+        self.assertIn("no background", "\n".join(rc.problems(page(PICTURE + short + CHOICE, created=NEW))))
+        wrong = BACKGROUND.replace("background", "notes")
+        self.assertIn("no background", "\n".join(rc.problems(page(PICTURE + wrong + CHOICE, created=NEW))))
+
+    def test_what_counts_as_a_picture(self):
+        def thin(body):
+            return [p for p in rc.problems(page(body + BACKGROUND, created=NEW, kind="status")) if "picture" in p]
+        self.assertEqual(thin('<figure class="chart"><svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg></figure>'), [])
+        self.assertEqual(thin('<svg role="img" aria-label="x"><path d="M0 0L1 1"/></svg>'), [])
+        self.assertEqual(thin('<div class="wide split"><i>Download</i><i></i></div>'), [])
+        self.assertEqual(thin('<div class="flow"><div><h3>a</h3></div><div><h3>b</h3></div></div>'), [])
+        self.assertEqual(thin('<ol class="timeline"><li>a</li><li>b</li></ol>'), [])
+        self.assertTrue(thin('<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'))  # an icon is not a chart
+        for hollow in ('<div class="bars"><span></span></div>', '<ul class="bars"><li></li><li></li></ul>',
+                       '<ul class="bars"><li>one</li></ul>', '<figure class="chart"><svg><g></g><text>x</text></svg></figure>',
+                       '<div class="flow"><div></div><div></div></div>'):
+            self.assertTrue(thin(hollow), hollow)
+        self.assertEqual(thin('<div class="bars"><div class="bars"><i>a</i></div><i>b</i></div>'), [])  # nested same tag
+        self.assertTrue(thin('<ol class="steps"><li>x</li></ol><table><tr><td>1</td></tr></table><div class="stat">3</div>'))
+        self.assertTrue(thin("<style>.bars{}</style><script>var a='class=\"bars\"'</script>"))
+        self.assertTrue(thin('<div class="crossbars"></div>'))
+
+    def test_morning_is_exempt(self):
+        self.assertEqual(rc.problems(page("<p>Hi</p>", created=NEW, kind="morning")), [])
+
+    def test_decisions_in_each_of_the_three_ways(self):
+        base = PICTURE + BACKGROUND
+        def found(body, extra=""):
+            return [p for p in rc.problems(page(base + body, created=NEW, extra=extra)) if "decisions" in p]
+        self.assertTrue(found(""))
+        self.assertTrue(found(CHOICE.replace(' data-part="decisions"', "")))  # no part: not a decisions section
+        self.assertTrue(found('<section data-part="decisions"><h2>D</h2><p>Nothing yet.</p></section>'))
+        self.assertEqual(found(CHOICE), [])                                    # (a) a choices card in the section
+        self.assertEqual(found(GOOD), [])                                      # (b) a decision card anywhere
+        self.assertEqual(found("", '<meta name="report:decisions" content="none: this page only reports a status">'), [])  # (c)
+        self.assertTrue(found("", '<meta name="report:decisions" content="none: nothing">'))
+        self.assertTrue(found("", '<meta name="report:decisions" content="yes">'))
+        message = found("")[0]
+        for word in ("part: decisions", "decision card", "report:decisions"):
+            self.assertIn(word, message)
+
+    def test_status_needs_picture_and_background_but_not_decisions(self):
+        self.assertEqual(rc.problems(page(PICTURE + BACKGROUND, created=NEW, kind="status")), [])
+        self.assertTrue(rc.problems(page(BACKGROUND, created=NEW, kind="status")))
+
+    def test_enqueue_refuses_a_thin_new_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp, "page.html")
+            src.write_text(page("<p>Hi</p>", created=NEW))
+            env = dict(os.environ, REPORTS_SPOOL_DIR=str(pathlib.Path(tmp, "spool")))
+            run = subprocess.run([str(HERE / ".." / "bin" / "report-queue"), "enqueue", "demo", "x", str(src)],
+                                 env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn("no picture", run.stderr)
+            self.assertFalse(pathlib.Path(tmp, "spool", "pending").exists())
+
+    def test_enqueue_lets_a_slug_from_before_the_rules_republish(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = pathlib.Path(tmp, "page.html")
+            src.write_text(page("<p>Hi</p>", created=NEW))
+            delivered = pathlib.Path(tmp, "spool", "delivered")
+            delivered.mkdir(parents=True)
+            (delivered / ("a" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "x", "state": "delivered", "created_pt": "2026-12-01T10:00:00-08:00", '
+                '"delivered_at": "2026-12-01T18:05:00+00:00"}')
+            # asked for before the day, first delivered on the day (07:59 UTC Dec 16 is still Dec 15 in LA; 08:01 is not)
+            (delivered / ("c" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "late", "state": "delivered", "created_pt": "2026-12-15T23:50:00-08:00", '
+                '"delivered_at": "2026-12-16T08:01:00+00:00"}')
+            (delivered / ("d" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "pending", "state": "pending", "created_pt": "2026-12-01T10:00:00-08:00"}')
+            (delivered / ("e" * 32 + ".json")).write_text(
+                '{"repo": "demo", "slug": "edge", "state": "delivered", "created_pt": "2026-12-15T23:50:00-08:00", '
+                '"delivered_at": "2026-12-16T07:59:00+00:00"}')
+            (delivered / ("b" * 32 + ".json")).write_text("not json")
+            env = dict(os.environ, REPORTS_SPOOL_DIR=str(pathlib.Path(tmp, "spool")))
+            queue = str(HERE / ".." / "bin" / "report-queue")
+            other = subprocess.run([queue, "enqueue", "demo", "y", str(src)], env=env, capture_output=True, text=True)
+            self.assertEqual(other.returncode, 1)  # another slug is new: refused
+            self.assertIn("no picture", other.stderr)
+            same = subprocess.run([queue, "enqueue", "demo", "x", str(src)], env=env, capture_output=True, text=True)
+            self.assertNotIn("the page is thin", same.stderr)
+            for slug in ("late", "pending"):  # not delivered before the day: new, refused
+                run = subprocess.run([queue, "enqueue", "demo", slug, str(src)], env=env, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 1, slug)
+                self.assertIn("the page is thin", run.stderr, slug)
+            edge = subprocess.run([queue, "enqueue", "demo", "edge", str(src)], env=env, capture_output=True, text=True)
+            self.assertNotIn("the page is thin", edge.stderr)  # delivered Dec 15, 11:59 PM LA time
 
     def test_enqueue_refuses_before_any_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
