@@ -30,7 +30,7 @@ def page(body, created="2026-12-01", kind="plan", extra=""):
 
 BACKGROUND = ('<section data-part="background"><h2>Background</h2><p>' + "The worker turns each episode into text. " * 7
               + "</p></section>")
-PICTURE = '<figure class="chart"><figcaption>Cost</figcaption><ul class="bars"><li style="--v:1"><span>a</span><b>1</b></li></ul></figure>'
+PICTURE = '<figure class="chart"><figcaption>Cost</figcaption><ul class="bars"><li style="--v:1"><span>a</span><b>1</b></li><li style="--v:.5"><span>b</span><b>2</b></li></ul></figure>'
 CHOICE = '<section data-part="decisions"><h2>Decisions</h2><div class="card choice"><h3>Raise the limit</h3><dl><dt>Not chosen</dt><dd>Turn off the live watch of the library.</dd><dt>Why</dt><dd>New media would appear late.</dd></dl></div></section>'
 NEW = "2026-12-16"
 
@@ -100,7 +100,7 @@ class Check(unittest.TestCase):
         self.assertEqual(rc.problems(old), [])  # an old page stays old
         full = ("<html><head><meta content='status' name='report:kind'><meta content='2026-12-16' name='report:created'>"
                 "</head><body><SECTION class=x data-part='background'><p>" + "The worker turns each episode into text. " * 7
-                + "</p></SECTION><ul id=a class='wide bars'><li>a</li></ul></body></html>")
+                + "</p></SECTION><ul id=a class='wide bars'><li>a</li><li>b</li></ul></body></html>")
         self.assertEqual(rc.problems(full), [])
 
     def test_text_in_script_style_and_comments_is_not_background_or_a_picture(self):
@@ -153,10 +153,15 @@ class Check(unittest.TestCase):
             return [p for p in rc.problems(page(body + BACKGROUND, created=NEW, kind="status")) if "picture" in p]
         self.assertEqual(thin('<figure class="chart"><svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg></figure>'), [])
         self.assertEqual(thin('<svg role="img" aria-label="x"><path d="M0 0L1 1"/></svg>'), [])
-        self.assertEqual(thin('<div class="wide split"><i></i></div>'), [])
-        self.assertEqual(thin('<div class="flow"><div><h3>a</h3></div></div>'), [])
-        self.assertEqual(thin('<ol class="timeline"><li>a</li></ol>'), [])
+        self.assertEqual(thin('<div class="wide split"><i>Download</i><i></i></div>'), [])
+        self.assertEqual(thin('<div class="flow"><div><h3>a</h3></div><div><h3>b</h3></div></div>'), [])
+        self.assertEqual(thin('<ol class="timeline"><li>a</li><li>b</li></ol>'), [])
         self.assertTrue(thin('<svg viewBox="0 0 1 1"><rect width="1" height="1"/></svg>'))  # an icon is not a chart
+        for hollow in ('<div class="bars"><span></span></div>', '<ul class="bars"><li></li><li></li></ul>',
+                       '<ul class="bars"><li>one</li></ul>', '<figure class="chart"><svg><g></g><text>x</text></svg></figure>',
+                       '<div class="flow"><div></div><div></div></div>'):
+            self.assertTrue(thin(hollow), hollow)
+        self.assertEqual(thin('<div class="bars"><div class="bars"><i>a</i></div><i>b</i></div>'), [])  # nested same tag
         self.assertTrue(thin('<ol class="steps"><li>x</li></ol><table><tr><td>1</td></tr></table><div class="stat">3</div>'))
         self.assertTrue(thin("<style>.bars{}</style><script>var a='class=\"bars\"'</script>"))
         self.assertTrue(thin('<div class="crossbars"></div>'))

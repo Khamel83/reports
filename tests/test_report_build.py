@@ -144,7 +144,7 @@ class Visual(unittest.TestCase):
         src["sections"] = [{"title": "S", "blocks": list(blocks)},
                            {"title": "B", "part": "background", "blocks": [
                                {"text": "The demo worker turns each episode into text. " * 6},
-                               {"bars": {"title": "Cost", "items": [{"label": "x", "value": 2}]}}]}]
+                               {"bars": {"title": "Cost", "items": [{"label": "x", "value": 2}, {"label": "y", "value": 4}]}}]}]
         return rb.build(src)
 
     def bad(self, block, path):

@@ -26,8 +26,10 @@ new page: `<meta name="report:created" content="YYYY-MM-DD">` on or after THIN_F
 created date is new. Kind `morning` is exempt (EXEMPT_KINDS). Way back: set THIN_FROM to a date far ahead
 (or make EXEMPT_KINDS bigger); see README "The publisher refuses".
 
-  1. Picture: an <svg> inside <figure class="chart"> or with role="img", or an element with class bars, split, flow
-     or timeline. Steps, tables and stat tiles do not count.
+  1. Picture: an <svg> inside <figure class="chart"> or with role="img" that holds at least one drawn shape (rect,
+     circle, ellipse, line, polyline, polygon, path); or an element with class bars, split, flow or timeline that
+     holds at least two items (li, i, div, section, article) and at least one word of text. Steps, tables and stat
+     tiles do not count. This is a structural minimum: the check cannot judge whether a chart is a good one.
   2. Background: <section data-part="background"> of 40 words or more (what the thing is, why this happened).
   3. Decisions, only for kinds in NEEDS_DECISIONS: one of (a) <section data-part="decisions"> holding a
      <div class="card choice"> or a decision card, (b) any decision card, (c) <meta name="report:decisions"
@@ -87,6 +89,8 @@ class Scan(HTMLParser):
     never reach the handlers.
     """
     PICTURES = {"bars", "split", "flow", "timeline"}
+    SHAPES = {"rect", "circle", "ellipse", "line", "polyline", "polygon", "path"}  # an svg needs one drawn shape
+    ITEMS = {"li", "i", "div", "section", "article"}  # bars, split, flow, timeline: two items and some text
 
     def __init__(self, page):
         super().__init__(convert_charrefs=True)
@@ -113,10 +117,15 @@ class Scan(HTMLParser):
                 self.text.setdefault(part, []).append([])
         elif tag == "figure":
             self._charts.append("chart" in classes)
-        if self._drawing:
-            self.picture = True  # a picture element with at least one element in it; an empty one is not a picture
-        if (tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts))) or classes & self.PICTURES:
-            self._drawing.append(tag)
+        for drawing in self._drawing:  # every open picture element counts what is inside it
+            if tag == drawing["tag"]:
+                drawing["depth"] += 1
+            if tag in drawing["marks"]:
+                drawing["count"] += 1
+        if tag == "svg" and (a.get("role", "").strip().lower() == "img" or any(self._charts)):
+            self._drawing.append(dict(tag=tag, depth=1, marks=self.SHAPES, need=1, words=0, count=0, text=[]))
+        elif classes & self.PICTURES:
+            self._drawing.append(dict(tag=tag, depth=1, marks=self.ITEMS, need=2, words=1, count=0, text=[]))
         if self._card:
             if tag == self._card[0]:
                 self._card[1] += 1
@@ -140,14 +149,20 @@ class Scan(HTMLParser):
             self._open.pop()
         elif tag == "figure" and self._charts:
             self._charts.pop()
-        if self._drawing and self._drawing[-1] == tag:
-            self._drawing.pop()
+        for drawing in [d for d in self._drawing if d["tag"] == tag]:
+            drawing["depth"] -= 1
+            if drawing["depth"] == 0:
+                self._drawing.remove(drawing)
+                if drawing["count"] >= drawing["need"] and len(" ".join(drawing["text"]).split()) >= drawing["words"]:
+                    self.picture = True
 
     def handle_data(self, data):
         if self._skip:
             return
         if self._card:
             self._card[2].append(data)
+        for drawing in self._drawing:
+            drawing["text"].append(data)
         for part in {p for p in self._open if p}:
             self.text[part][-1].append(data)
 
