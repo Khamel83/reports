@@ -9,7 +9,7 @@ Summary page for the owner: https://reports.khamel.com/reports/report-standard-2
   a thin page was refused and not queued; the summary page was delivered. Way back: `THIN_ON = False` in `bin/report-check`.
 - Done: replies to Codex-written pages (R-55; Infra #3352, then #3359, installed on forge Dec 15, 5:46 PM PT). Proven
   Dec 16, 5:48 AM PT: the pane lookup, run inside the live Janitor Codex session, returned its own pane.
-- Open: R-56 to R-60 in TODO.md. The forge nightly `chezmoi-update` was stuck twice today on a
+- Open: R-56 to R-61 in TODO.md. The forge nightly `chezmoi-update` was stuck twice today on a
   hand-copied hook file (R-59); do not copy `~/.claude/hooks/closing-block.py` by hand.
 Recheck: `python3 bin/report-check <page.html>`; `tail -3 ~/.local/state/report-origins.jsonl`;
 `systemctl --user show chezmoi-update.service -p Result`; `journalctl --user -u report-push -n 5`.
