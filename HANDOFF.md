@@ -7,7 +7,9 @@ Summary page for the owner: https://reports.khamel.com/reports/report-standard-2
 - Done: stop hook holds a "done" session that changed something and gave no report link (Infra #3344, live on forge).
 - Done: the publisher refuses a thin new page (#80, merged 2:16 PM PT). Verified at 2:19 PM PT through `publish.sh`:
   a thin page was refused and not queued; the summary page was delivered. Way back: `THIN_ON = False` in `bin/report-check`.
-- Done, not yet proven live: replies to Codex-written pages (R-55; Infra #3352 installed on forge 1:24 PM PT).
+- Done, not yet proven live: replies to Codex-written pages (R-55). The first fix (Infra #3352) failed its live proof at
+  2:35 PM PT; the second (Infra #3359) is installed on forge since 5:46 PM PT. Proof: the next Codex publish must record
+  its own pane (`tail -3 ~/.local/state/report-origins.jsonl` against `herdr pane list`).
 - Open: R-55 (proof), R-56 to R-60 in TODO.md. The forge nightly `chezmoi-update` was stuck twice today on a
   hand-copied hook file (R-59); do not copy `~/.claude/hooks/closing-block.py` by hand.
 Recheck: `python3 bin/report-check <page.html>`; `tail -3 ~/.local/state/report-origins.jsonl`;
