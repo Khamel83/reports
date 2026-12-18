@@ -26,6 +26,8 @@ def script(path, body):
 
 class Alarm(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(os.environ.update, REPORT_ALARM=os.environ.get("REPORT_ALARM", "off"))  # other tests set it
+        os.environ.pop("REPORT_ALARM", None)
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         self.log = self.dir / "gh.log"
