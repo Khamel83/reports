@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import importlib.machinery
 import importlib.util
 
@@ -132,6 +132,47 @@ def lost_replies(root, now=None, hours=30):
         if row.get("source") == "lost" and (now - at).total_seconds() < hours * 3600:
             out.append(row)
     return out
+
+
+def page_quality(root, date):
+    """A section (R-58): of the pages made in the 7 days up to `date`, how many have a picture and a background.
+    Pages are the ones report-card-score reads (committed that week, not morning pages), kept when `report:created`
+    falls in the week. Not counted: pages the publisher refused (it keeps no list of them). "" when there is nothing
+    to say or anything fails: a score is never a reason to lose the morning report."""
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        scorer = importlib.machinery.SourceFileLoader("report_card_score", os.path.join(here, "report-card-score"))
+        score = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_card_score", scorer))
+        scorer.exec_module(score)
+        check = score.check
+        if not check.THIN_ON:
+            return ""
+        end = datetime.strptime(date, "%Y-%m-%d").date()
+        week = {(end - timedelta(days=n)).isoformat() for n in range(7)}
+        total = picture = background = 0
+        bare = []
+        for rel in score.recent_pages(root, date):
+            with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as handle:
+                page = handle.read()
+            if meta(page, "report:kind") in check.EXEMPT_KINDS or check.created_day(meta(page, "report:created")) not in week:
+                continue
+            faults = check.thin_problems(page, always=True)
+            total += 1
+            picture += not any(f.startswith("no picture") for f in faults)
+            background += not any(f.startswith("no background") for f in faults)
+            if faults:
+                bare.append(rel.rsplit("/", 1)[0])
+        if not total:
+            return ""
+        e = html.escape
+        links = "".join(f'<li><a href="/{e(path)}/">/{e(path)}/</a></li>' for path in bare[:5])
+        return (f'<section>\n<h2>New pages this week</h2>\n<p>{total} new pages in the 7 days up to {e(date)}: '
+                f'{picture} have a picture, {background} have a background section, {total - len(bare)} pass every '
+                f'thin-page rule.</p>\n' + (f'<p>Missing something ({len(bare)}):</p>\n<ul>{links}</ul>\n' if bare else "")
+                + '<p class="note">Pages the publisher refused are not counted; it keeps no list of them.</p>\n</section>\n')
+    except Exception as err:  # noqa: BLE001
+        print(f"warning: page quality not scored ({type(err).__name__}: {err})", file=sys.stderr)
+        return ""
 
 
 def counts(rows):
@@ -246,7 +287,7 @@ def clean(fragment):
     return out if re.search(r'<h2>|<div class="card verdict">', out) else ""
 
 
-def render(rows, date, skipped=(), analysis=None, lost=()):
+def render(rows, date, skipped=(), analysis=None, lost=(), quality=""):
     e = html.escape
     by, asks = counts(rows)
     day = datetime.strptime(date, "%Y-%m-%d").strftime("%A, %B %-d")
@@ -301,7 +342,7 @@ def render(rows, date, skipped=(), analysis=None, lost=()):
 <div class="stat"><b>{asks}</b>need you</div>
 </div>
 </header>
-{analysis_block}{needs}<section>
+{analysis_block}{needs}{quality}<section>
 <h2>Each project</h2>
 <div class="grid">
 {cards}</div>
@@ -357,7 +398,7 @@ def main():
             sys.stdout.write(prompt(rows, args[2]))
             return
         with open(args[3], "w", encoding="utf-8") as handle:
-            handle.write(render(rows, args[2], skipped, analysis, lost_replies(args[1])))
+            handle.write(render(rows, args[2], skipped, analysis, lost_replies(args[1]), page_quality(args[1], args[2])))
     else:
         print(__doc__.split("\n\n")[1] + "\n\n" + __doc__.split("\n\n")[2], file=sys.stderr)
         sys.exit(2)
