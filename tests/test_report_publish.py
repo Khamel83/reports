@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 import unittest
 
+os.environ["REPORT_ALARM"] = "off"  # bin/report-alarm must not open real issues from a test
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 REPORT = os.path.join(ROOT, "bin", "report")
@@ -104,6 +106,7 @@ class PublishStylesheet(unittest.TestCase):
             handle.write("#!/bin/sh\nexit 1\n")
         failure = subprocess.run([REPORT, "retry", request["id"]], capture_output=True, text=True, env=self.env)
         self.assertNotEqual(failure.returncode, 0)
+        self.assertIn("ALARM publisher: a publish exited with code", failure.stderr)  # the failure is raised, not silent
         status = subprocess.run([REPORT, "status", request["id"]], capture_output=True, text=True, env=self.env)
         self.assertEqual(json.loads(status.stdout)["state"], "pending")
         with open(npx, "w") as handle:
