@@ -11,7 +11,8 @@ The first run marks the inbox as read without pushing, so old replies are never 
 Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
 the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per try to open a lost reply's
 issue (App token, repo visibility, issue), at most 12 tries 15 minutes apart; none otherwise.
-env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr)
+env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr),
+     REPORT_PUSH_ALARM_POLLS (120: polls in a row that fail before bin/report-alarm opens an issue)
 """
 import fcntl
 import hashlib
@@ -273,6 +274,17 @@ def step(base, state, now):
     return pushed
 
 
+ALARM_POLLS = int(os.environ.get("REPORT_PUSH_ALARM_POLLS", "120"))  # 120 polls = 10 minutes at the default POLL
+
+
+def alarm(why):
+    """Tell the owner through one GitHub issue (bin/report-alarm); it never raises."""
+    try:
+        subprocess.run([str(HERE / "report-alarm"), "raise", "reply-push", why], timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def main(argv):
     base = os.environ.get("REPORTS_DROP_API", "").rstrip("/")
     if not base:
@@ -284,11 +296,16 @@ def main(argv):
         state["replies"] = state["replies"][-200:]
         save(state)
         print(f"started at inbox cursor {state['cursor']}", flush=True)
+    bad = 0
     while True:
         try:
             step(base, state, time.time())
+            bad = 0
         except (OSError, ValueError, KeyError, TypeError) as err:
             print(f"poll failed ({err}); next poll in {POLL:g} s", flush=True)
+            bad += 1
+            if bad == ALARM_POLLS:  # one alarm for a long failure; report-alarm adds its own cooldown
+                alarm(f"{bad} polls in a row failed ({type(err).__name__})")
         save(state)
         if "--once" in argv:
             return

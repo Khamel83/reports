@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+os.environ["REPORT_ALARM"] = "off"  # bin/report-alarm must not open real issues from a test
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BIN = os.path.join(HERE, "..", "bin")
 # Real git commits in tests must not depend on the machine's git config (signing, hooks).

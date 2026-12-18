@@ -36,6 +36,15 @@ DATE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
 STATUS_TAG = {"done": "good", "working": "warn", "blocked": "bad"}
 
 
+def alarm(why):
+    """Tell the owner through one GitHub issue (bin/report-alarm); never raises."""
+    try:
+        subprocess.run([os.path.join(os.path.dirname(os.path.abspath(__file__)), "report-alarm"), "raise", "morning", why],
+                       timeout=120, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 def text(fragment):
     """Visible text of an HTML fragment, one line."""
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", fragment)).split())
@@ -337,6 +346,7 @@ def main():
             lock = open(os.path.join(args[1], ".git", "report-publish.lock"), "a")
         except OSError as error:
             print(f"cannot open the publish lock: {error}", file=sys.stderr)
+            alarm("cannot open the publish lock")
             sys.exit(4)
         with lock:
             for _ in range(300):
@@ -347,6 +357,7 @@ def main():
                     time.sleep(1)
             else:
                 print("a publish holds the lock for 5 minutes; giving up", file=sys.stderr)
+                alarm("a publish held the lock for 5 minutes")
                 sys.exit(4)
             skipped = []
             rows = collect(args[1], args[2], skipped)

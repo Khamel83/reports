@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""report-alarm raise <source> <what failed> [--threshold N]
+
+One alarm path for the publisher, the morning job and the reply push (R-57, R-59). A failure that only goes to a log
+is not seen, so this opens one GitHub issue in this repo, titled "Alarm: <source> is failing", and prints the text
+to stderr too. This repo is public: the issue holds only the source name and a short plain reason (letters, digits and
+a few marks), never a path, host, token or page text.
+Sources: publisher, morning, reply-push.
+--threshold N (default 1) waits for N raises within WINDOW seconds, so a publish that the retry timer fixes is quiet.
+An open issue with that title blocks a second one. After a failed attempt to open an issue, the next try is 15 min away.
+Cost: nothing when nothing fails. GitHub: at most 3 requests (App token, list, create) per attempt, one attempt per
+source per 15 minutes, so at most 12 requests an hour for one failing source.
+Close the issue when the source works again; a new failure then opens a new one.
+env: REPORT_ALARM=off (tests: print only, no state, no GitHub), GITHUB_APP_TOKEN_BIN (github-app-token), GH_BIN (gh), ALARM_REPO (Khamel83/reports), XDG_STATE_HOME
+exit 0 always for `raise` (an alarm must never fail the job that raised it); 2 bad arguments.
+"""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+SOURCES = ("publisher", "morning", "reply-push")
+WINDOW = 7200
+RETRY = 900
+REPO = os.environ.get("ALARM_REPO", "Khamel83/reports")
+
+
+def state_path():
+    base = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
+    return base / "report-alarm.json"
+
+
+def clean(text):
+    """Plain words only: the issue is public."""
+    return re.sub(r"[^A-Za-z0-9 .,:()/_-]", " ", str(text))[:200].strip() or "no reason given"
+
+
+def run(cmd, token=None):
+    env = dict(os.environ, GH_TOKEN=token) if token else None
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=30, env=env)
+
+
+def open_issue(source, why):
+    """Open the issue unless one is open. Returns "made", "exists" or "failed"."""
+    title = f"Alarm: {source} is failing"
+    try:
+        token = run([os.environ.get("GITHUB_APP_TOKEN_BIN", "github-app-token"), "--repo", REPO.split("/")[-1],
+                     "issues=write", "metadata=read"]).stdout.strip()
+        if not token:
+            return "failed"
+        gh = os.environ.get("GH_BIN", "gh")
+        listed = run([gh, "issue", "list", "-R", REPO, "--state", "open", "--limit", "100", "--json", "title"], token)
+        if listed.returncode != 0:
+            return "failed"
+        if any(row.get("title") == title for row in json.loads(listed.stdout or "[]")):
+            return "exists"
+        body = (f"The {source} reported a failure: {why}.\n\nLook at its log on forge, fix the cause, then close this "
+                "issue. A new failure after that opens a new issue.\n\nThis repo is public, so the issue holds no "
+                "detail; the log has it.")
+        made = run([gh, "issue", "create", "-R", REPO, "--title", title, "--body", body], token)
+        return "made" if made.returncode == 0 else "failed"
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return "failed"
+
+
+def raise_alarm(source, why, threshold=1, now=None):
+    """Record one failure; open the issue when `threshold` failures fall inside WINDOW. Returns what happened."""
+    now = time.time() if now is None else now
+    why = clean(why)
+    print(f"ALARM {source}: {why}", file=sys.stderr, flush=True)
+    if os.environ.get("REPORT_ALARM") == "off":
+        return "off"
+    path = state_path()
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = {}
+    row = state.get(source) if isinstance(state.get(source), dict) else {}
+    seen = [t for t in row.get("seen", []) if isinstance(t, (int, float)) and now - t < WINDOW] + [now]
+    row["seen"] = seen[-20:]
+    if len(seen) < threshold:
+        result = "waiting"
+    elif now < row.get("next", 0):
+        result = "cooling"
+    else:
+        result = open_issue(source, why)
+        row["next"] = now + (RETRY if result == "failed" else WINDOW)
+    state[source] = row
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+    return result
+
+
+def main(argv):
+    threshold = 1
+    if "--threshold" in argv:
+        i = argv.index("--threshold")
+        try:
+            threshold = int(argv[i + 1])
+            argv = argv[:i] + argv[i + 2:]
+        except (IndexError, ValueError):
+            sys.exit(2)
+    if len(argv) != 3 or argv[0] != "raise" or argv[1] not in SOURCES or threshold < 1:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        sys.exit(2)
+    try:
+        print(raise_alarm(argv[1], argv[2], threshold))
+    except Exception as err:  # noqa: BLE001  an alarm never fails its caller
+        print(f"alarm failed: {type(err).__name__}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

@@ -6,6 +6,8 @@ import pathlib
 import tempfile
 import unittest
 
+os.environ["REPORT_ALARM"] = "off"  # bin/report-alarm must not open real issues from a test
+
 HERE = pathlib.Path(__file__).resolve().parent
 
 

@@ -1,4 +1,7 @@
 # Handoff
+## Alarm path 2026-12-18
+`bin/report-alarm raise <publisher|morning|reply-push> <why>` opens one issue "Alarm: <source> is failing" in this repo (public: plain reason only; cooldown, no duplicate while one is open). Called by `bin/report` (3 failures in 2 hours), `bin/report-morning` (lock failures) and `bin/report-push` (120 polls in a row). Not live until the PR merges and forge pulls it. Recheck: `gh issue list -R Khamel83/reports --search "Alarm:"`. Way back: set `REPORT_ALARM=off`.
+
 ## Report standard and enforcement 2026-12-15 (2:20 PM PT)
 Owner, Dec 15: reports were thin (19 of 224 pages had any chart). He accepted
 https://reports.khamel.com/infra/forge-disk-and-watches-2026-12-15/ as the bar and said yes to two rules (CONTEXT.md).
