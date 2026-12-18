@@ -245,6 +245,19 @@ class PublishStylesheet(unittest.TestCase):
         self.assertNotEqual(normalize(altered, expected), expected)
 
 
+    def test_email_obfuscation_is_undone_before_compare(self):
+        # reports#92: Cloudflare Email Obfuscation rewrites addresses and adds a decoder script.
+        normalize = runpy.run_path(os.path.join(ROOT, "bin", "report-queue"))["normalize_live"]
+        expected = b'<html><body><p>Mail a@b.co now</p><script>x()</script></body></html>'
+        key = 0x34
+        encoded = bytes([key]) + bytes(c ^ key for c in b"a@b.co")
+        link = (b'<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="'
+                + encoded.hex().encode() + b'">[email&#160;protected]</a>')
+        decoder = b'<script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script>'
+        live = expected.replace(b"a@b.co", link).replace(b"<script>x()", decoder + b"<script>x()")
+        self.assertEqual(normalize(live, expected), expected)
+        self.assertNotEqual(normalize(live.replace(b"Mail", b"Send"), expected), expected)
+
     def test_identical_publish_keeps_original_date_and_page(self):
         first = self.publish(EXPLAINER, "same-source")
         self.assertEqual(first.returncode, 0, first.stderr)
