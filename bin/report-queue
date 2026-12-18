@@ -208,7 +208,18 @@ def normalize_live(live, expected):
     beacon = (rb'<script type="module" src="https://static\.cloudflareinsights\.com/'
               rb'beacon\.min\.js/v[0-9a-f]+" integrity="sha(?:256|384|512)-[A-Za-z0-9+/=]+" '
               rb'data-cf-beacon=\'[^\'\r\n]+\' crossorigin="anonymous"></script>\n(?=</body>)')
-    return re.sub(beacon, b"", live, count=1)
+    live = re.sub(beacon, b"", live, count=1)
+    # Cloudflare Email Obfuscation (reports#92) replaces each email address with a link that holds it
+    # XOR-encoded, and adds one decoder script. Undo both so the bytes can match the artifact again.
+    decoder = rb'<script data-cfasync="false" src="/cdn-cgi/scripts/[0-9a-f]+/cloudflare-static/email-decode\.min\.js"></script>'
+    live = re.sub(decoder, b"", live, count=1)
+
+    def decode(match):
+        data = bytes.fromhex(match.group(1).decode("ascii"))
+        return bytes(b ^ data[0] for b in data[1:])
+    link = (rb'<a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="([0-9a-f]+)">'
+            rb'\[email&#160;protected\]</a>')
+    return re.sub(link, decode, live)
 
 
 def main():
