@@ -322,5 +322,40 @@ class Index(unittest.TestCase):
         self.assertNotIn('href="/morning/"', open(os.path.join(root, "index.html")).read())
 
 
+class PageQuality(unittest.TestCase):
+    """R-58: the weekly count of new pages with a picture and a background."""
+
+    def make(self, day):
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root, True)
+        git = lambda *a: subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, env=GIT_ENV)
+        git("init", "-q")
+        good = ('<meta name="report:kind" content="done"><meta name="report:decisions" content="none: nothing to decide"><meta name="report:created" content="%s">'
+                '<svg role="img"><rect width="4" height="4"/></svg><section data-part="background">%s</section>' % (day, "word " * 45))
+        bare = '<meta name="report:kind" content="done"><meta name="report:created" content="%s"><p>text</p>' % day
+        old = bare.replace(day, "2020-01-01")
+        for rel, body in (("a/good/index.html", good), ("a/bare/index.html", bare), ("a/old/index.html", old)):
+            os.makedirs(os.path.join(root, os.path.dirname(rel)))
+            with open(os.path.join(root, rel), "w") as handle:
+                handle.write(body)
+        git("add", "-A")
+        git("commit", "-qm", "pages")
+        return root
+
+    def test_counts_new_pages_only(self):
+        day = rm.datetime.now(rm.PT).strftime("%Y-%m-%d")
+        out = rm.page_quality(self.make(day), day)
+        self.assertIn("2 new pages", out)  # the page made in 2020 is not new
+        self.assertIn("1 have a picture, 1 have a background section, 1 pass every thin-page rule", out)
+        self.assertIn('href="/a/bare/"', out)
+        self.assertNotIn("/a/good/", out)
+        self.assertIn("<section>", rm.render([], day, quality=out))
+
+    def test_no_new_pages_or_a_broken_tree_gives_nothing(self):
+        day = rm.datetime.now(rm.PT).strftime("%Y-%m-%d")
+        self.assertEqual(rm.page_quality(tempfile.mkdtemp(), day), "")  # not a git tree
+        self.assertEqual(rm.page_quality(self.make("2020-01-01"), day), "")
+
+
 if __name__ == "__main__":
     unittest.main()
