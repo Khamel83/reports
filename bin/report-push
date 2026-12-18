@@ -277,6 +277,14 @@ def step(base, state, now):
 ALARM_POLLS = int(os.environ.get("REPORT_PUSH_ALARM_POLLS", "120"))  # 120 polls = 10 minutes at the default POLL
 
 
+def should_alarm(bad):
+    """Raise at ALARM_POLLS failures in a row and again each ALARM_POLLS after, so a failed issue open is retried.
+
+    report-alarm keeps its own cooldown (15 min after a failed open, 2 h after an issue), so the repeats cost no
+    extra GitHub calls while an issue is open: at the default POLL that is at most 6 local runs an hour."""
+    return bad >= ALARM_POLLS and bad % ALARM_POLLS == 0
+
+
 def alarm(why):
     """Tell the owner through one GitHub issue (bin/report-alarm); it never raises."""
     try:
@@ -304,7 +312,7 @@ def main(argv):
         except (OSError, ValueError, KeyError, TypeError) as err:
             print(f"poll failed ({err}); next poll in {POLL:g} s", flush=True)
             bad += 1
-            if bad == ALARM_POLLS:  # one alarm for a long failure; report-alarm adds its own cooldown
+            if should_alarm(bad):  # report-alarm adds its own cooldown and retry
                 alarm(f"{bad} polls in a row failed ({type(err).__name__})")
         save(state)
         if "--once" in argv:

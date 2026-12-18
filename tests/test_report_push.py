@@ -230,6 +230,11 @@ class ReportPush(unittest.TestCase):
         self.assertEqual((self.pushed(), self.state["pending"]), ([], []))
         self.assertEqual(len(self.gh_calls()), 3)  # then one issue
 
+    def test_alarm_is_raised_again_after_a_failed_first_try(self):
+        n = self.push.ALARM_POLLS
+        hits = [b for b in range(1, 3 * n + 1) if self.push.should_alarm(b)]
+        self.assertEqual(hits, [n, 2 * n, 3 * n])
+
     def test_one_idle_hour_costs_720_inbox_requests(self):
         for n in range(720):  # one hour at the 5 s poll
             self.push.step("x", self.state, n * 5)
