@@ -259,7 +259,14 @@ def main():
                 other = datetime.datetime.fromisoformat(created.group(1))
                 ours = datetime.datetime.fromisoformat(record["created_pt"])
                 if other > ours:
-                    raise ValueError("current content contains a newer report; retry remains pending")
+                    # The live page is already newer, so this copy can never be delivered. Retire it as
+                    # superseded (like "latest" does) so the retry timer stops spending its budget on it.
+                    record.update(state="superseded", superseded_by=operation.group(1))
+                    pending, receipt = paths(identifier)
+                    atomic_record(receipt, record)
+                    shutil.rmtree(pending)
+                    sync_dir(pending.parent)
+                    raise ValueError("operation superseded by newer live content")
     elif action == "verify-current":
         identifier, path = sys.argv[2:]
         pending, _ = paths(identifier)
