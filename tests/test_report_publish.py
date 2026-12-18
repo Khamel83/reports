@@ -182,6 +182,24 @@ class PublishStylesheet(unittest.TestCase):
         self.assertEqual(json.loads(status.stdout)["state"], "superseded")
 
 
+    def test_older_copy_from_another_queue_is_retired_when_live_is_newer(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        other = dict(self.env, REPORTS_SPOOL_DIR=os.path.join(self.tmp, "other-spool"))
+        subprocess.run([REPORT, "enqueue", "demo", "two", self.page, "--id", "e" * 32],
+                       capture_output=True, text=True, env=other, check=True)
+        subprocess.run([REPORT, "enqueue", "demo", "two", self.page, "--id", "f" * 32],
+                       capture_output=True, text=True, env=self.env, check=True)
+        result = subprocess.run([REPORT, "retry", "f" * 32], capture_output=True, text=True, env=self.env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        older = subprocess.run([REPORT, "retry", "e" * 32], capture_output=True, text=True, env=other)
+        self.assertNotEqual(older.returncode, 0)
+        self.assertIn("superseded", older.stderr)
+        status = subprocess.run([REPORT, "status", "e" * 32], capture_output=True, text=True, env=other, check=True)
+        self.assertEqual(json.loads(status.stdout)["state"], "superseded")
+        pending = subprocess.run([REPORT, "pending"], capture_output=True, text=True, env=other, check=True)
+        self.assertNotIn("e" * 32, pending.stdout)
+
     def test_concurrent_retries_deploy_once(self):
         with open(self.page, "w") as handle:
             handle.write(EXPLAINER)
