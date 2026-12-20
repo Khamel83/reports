@@ -241,5 +241,35 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(self.inbox.calls, 720)
 
 
+    def test_a_due_default_opens_one_issue_then_closes_the_card_and_costs_3_requests_an_hour(self):  # R-64
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        os.makedirs(os.path.join(content, "demo", "p"), exist_ok=True)
+        with open(os.path.join(content, "demo", "p", "index.html"), "w") as f:
+            f.write('<title>P</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
+                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
+                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
+        for n in range(720):  # one hour at the 5 s poll
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 3)  # App token, visibility, issue
+        rows = self.push.ledger.read(self.push.ledger.LEDGER)
+        self.assertEqual([(r["source"], r["answer"]) for r in rows], [("default", "Keep it")])
+        for n in range(720, 1440):  # the next hour: the card is closed, nothing more
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 3)
+
+    def test_a_failed_default_issue_writes_no_row_and_retries_only_hourly(self):
+        with open(os.environ["GH_BIN"], "w") as f:
+            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        os.makedirs(os.path.join(content, "demo", "p"), exist_ok=True)
+        with open(os.path.join(content, "demo", "p", "index.html"), "w") as f:
+            f.write('<title>P</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
+                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
+                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
+        for n in range(720):
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 2)  # token, then the failed visibility read; no issue
+        self.assertEqual(self.push.ledger.read(self.push.ledger.LEDGER), [])
+
 if __name__ == "__main__":
     unittest.main()

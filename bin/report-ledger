@@ -6,7 +6,9 @@ page or in chat closes the card on the homepage and in the morning report; a rep
 issue in the page's repo.
 
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
-  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"lost", "ref"?, "issue"?}
+  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost", "ref"?, "issue"?}
+"default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
+choice; bin/report-push writes the row after it opens an issue in the page's repo, so a session acts on it.
 `key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
 characters (the reply box sends at most 200), hashed with the page. `card` is card_hash() of the whole card's text
 when the answer came. A card is closed only when the newest "reply" or "chat" row has its key and its card text:
@@ -100,10 +102,10 @@ def read(*paths):
 
 
 def answered(rows):
-    """key -> the newest answer row (reply or chat)."""
+    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64)."""
     out = {}
     for row in rows:
-        if row.get("source") in ("reply", "chat"):
+        if row.get("source") in ("reply", "chat", "default"):
             out[row["key"]] = row
     return out
 

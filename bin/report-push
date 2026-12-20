@@ -11,6 +11,11 @@ The first run marks the inbox as read without pushing, so old replies are never 
 Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
 the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per try to open a lost reply's
 issue (App token, repo visibility, issue), at most 12 tries 15 minutes apart; none otherwise.
+Defaults (owner, Dec 20, 2026, R-64): at most once an hour this reads the content tree (no network) for cards marked
+data-default="allowed" with no answer for 3 days. For each it opens an issue in the page's repo, then writes a
+"default" ledger row (the card closes). GitHub: 0 requests in an hour with nothing due; else 3 a page (App token,
+visibility, issue), at most DEFAULTS_PER_HOUR pages an hour, so at most 15 an hour and about 11,000 a month if every
+hour failed; a few a week expected (the App quota is 5,000 an hour).
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr),
      REPORT_PUSH_ALARM_POLLS (120: polls in a row that fail before bin/report-alarm opens an issue)
 """
@@ -33,6 +38,9 @@ _loader.exec_module(replies)
 _lloader = importlib.machinery.SourceFileLoader("report_ledger", str(HERE / "report-ledger"))
 ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_ledger", _lloader))
 _lloader.exec_module(ledger)
+_iloader = importlib.machinery.SourceFileLoader("report_index", str(HERE / "report-index"))
+index = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_index", _iloader))
+_iloader.exec_module(index)
 
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
 ORIGINS = STATE_DIR / "report-origins.jsonl"
@@ -163,6 +171,63 @@ def open_issue(r, why=""):
         return ""
 
 
+def open_default_issue(r, picks):
+    """An issue in the page's repo: these cards took their recommended choice after 3 days with no answer (R-64).
+    Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets the page link only."""
+    repo, slug = line(r["repo"], 64), line(r["path"].strip("/").split("/")[-1], 128)
+    if not REPO_NAME.fullmatch(repo):
+        return ""
+    try:
+        token = subprocess.run([os.environ.get("GITHUB_APP_TOKEN_BIN", "github-app-token"), "--repo", repo, "issues=write",
+                                "metadata=read"], capture_output=True, text=True, timeout=30).stdout.strip()
+        if not token:
+            return ""
+        seen = gh(["api", f"repos/Khamel83/{repo}", "--jq", ".private"], token)
+        if seen.returncode != 0 or seen.stdout.strip() not in ("true", "false"):
+            return ""
+        url = f"https://reports.khamel.com/{repo}/{slug}/"
+        listed = ("".join(f"- {line(q, 200)} **{line(c, 80)}**\n" for q, c in picks)
+                  if seen.stdout.strip() == "true" else f"- {len(picks)} card(s); read them on the page.\n")
+        body = (f"Omar did not answer these cards on {url} in 3 days. Each card allowed a default, so each took its "
+                f"recommended choice (owner decision, Dec 20, 2026, Khamel83/reports R-64):\n\n{listed}\n"
+                "The session for this repo: act on each choice, record it in CONTEXT.md, and close this issue. "
+                "Omar can overrule on the page or here.")
+        made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Decision defaulted: {repo}/{slug}",
+                   "--body", body], token)
+        return made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+DEFAULTS_EVERY = 3600  # seconds between content scans for due defaults
+DEFAULTS_PER_HOUR = 5  # pages handled in one scan; the rest wait for the next hour
+
+
+def take_defaults(state, now, content=None):
+    """Once an hour: each due default gets its issue first, then its ledger row; a failed issue is tried next hour."""
+    if "defaults_at" in state and now - state["defaults_at"] < DEFAULTS_EVERY:
+        return []
+    state["defaults_at"] = now
+    root = content or ledger.content_dir()
+    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
+    pages = {}
+    for r, q, choice in index.due_defaults(index.collect(root), done=done):
+        pages.setdefault(r["path"], (r, []))[1].append((q, choice))
+    taken = []
+    for r, picks in list(pages.values())[:DEFAULTS_PER_HOUR]:
+        issue = open_default_issue(r, picks)
+        if not issue:
+            print(f"default issue for {r['path']} not opened; next try in an hour", flush=True)
+            continue
+        repo, slug = r["path"].strip("/").split("/")
+        for q, choice in picks:
+            ledger.append(dict(repo=repo, slug=slug, key=ledger.card_key(repo, slug, q), question=ledger.norm(q),
+                               card=r["cards"].get(q, ""), answer=choice, source="default", issue=issue))
+            taken.append((r["path"], q, choice))
+        print(f"defaulted {len(picks)} card(s) on {r['path']}: {issue}", flush=True)
+    return taken
+
+
 ISSUE_RETRY = 900  # seconds between tries to open the issue of a lost reply
 ISSUE_TRIES = 12  # then the reply is recorded with no issue (the morning report says so)
 
@@ -269,6 +334,10 @@ def step(base, state, now):
         settle_lost(state, now)
     except Exception as err:  # noqa: BLE001  the queue stays; next poll tries again
         print(f"lost-reply step failed ({type(err).__name__}: {err})", flush=True)
+    try:
+        take_defaults(state, now)
+    except Exception as err:  # noqa: BLE001  defaults never stop replies; the next hour tries again
+        print(f"defaults step failed ({type(err).__name__}: {err})", flush=True)
     if failed:
         raise failed
     return pushed
