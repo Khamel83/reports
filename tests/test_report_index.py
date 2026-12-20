@@ -14,9 +14,9 @@ loader.exec_module(index)
 NOW = datetime(2026, 12, 10, 1, 0, tzinfo=index.PT)
 
 
-def row(path, kind="plan", days=1, asks=("Pick one?",)):
+def row(path, kind="plan", days=1, asks=("Pick one?",), tasks=()):
     return dict(path=path, repo=path.strip("/").split("/")[0], kind=kind, title=path, summary="",
-                asks=list(asks), artifact="", when=NOW - timedelta(days=days))
+                asks=list(asks), tasks=list(tasks), artifact="", when=NOW - timedelta(days=days))
 
 
 class NeedsYou(unittest.TestCase):
@@ -81,6 +81,33 @@ class NeedsYou(unittest.TestCase):
     def test_morning_and_older_bed_pages_are_left_out(self):
         rows = [row("/a/bed-2/", kind="bed"), row("/a/bed-1/", kind="bed", days=2), row("/reports/morning-1/", kind="morning")]
         self.assertEqual(self.paths(rows), ["/a/bed-2/"])
+
+    def test_notices_are_tasks_and_old_open_items_are_stale(self):  # R-64
+        rows = [row("/a/new/", tasks=("Read the demo sheet",)), row("/a/note/", asks=(), tasks=("Sign in once",)),
+                row("/a/old/", days=20), row("/a/oldnote/", days=30, asks=(), tasks=("Read it",))]
+        needs, tasks, stale = index.open_items(rows, NOW)
+        self.assertEqual([r["path"] for r in needs], ["/a/new/"])
+        self.assertEqual(needs[0]["asks"], ["Pick one?"])
+        self.assertEqual([r["path"] for r in tasks], ["/a/new/", "/a/note/"])
+        self.assertEqual([r["path"] for r in stale], ["/a/old/", "/a/oldnote/"])
+        done = {index.ledger.card_key("a", "note", "Sign in once"): {"answer": "done", "card": "h"}}
+        r = dict(rows[1], cards={"Sign in once": "h"})
+        self.assertEqual(index.open_items([r], NOW, done), ([], [], []))
+        page = index.render("day", [], *index.open_items(rows, NOW))
+        self.assertIn("<h2>Only you can do</h2>", page)
+        self.assertIn("<details><summary>2 pages</summary>", page)
+
+    def test_collect_splits_choice_cards_from_notices(self):
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, "a", "p"))
+        with open(os.path.join(root, "a", "p", "index.html"), "w") as f:
+            f.write('<title>P</title><div class="card ask" data-choices="Yes|No"><h3>Ship the demo?</h3></div>'
+                    '<div class="card ask"><h3>Read the demo sheet</h3></div><div class="card task"><h3>Sign in once</h3></div>')
+        r = index.collect(root)[0]
+        self.assertEqual(r["asks"], ["Ship the demo?"])
+        self.assertEqual(r["tasks"], ["Read the demo sheet", "Sign in once"])
+        self.assertEqual([q for q, _ in index.ledger.cards(open(os.path.join(root, "a", "p", "index.html")).read())],
+                         ["Ship the demo?", "Read the demo sheet", "Sign in once"])
 
     def test_band_is_cards_not_list_rows(self):  # the delivery check needs exactly one <li> row per page
         self.assertNotIn("<li>", index.needs_band([row("/a/new/")]))
