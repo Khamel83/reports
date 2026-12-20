@@ -1,4 +1,7 @@
 # Handoff
+## Needs you cleanup 2026-12-20 (2:18 to about 2:30 PM PT)
+Owner asked what "needs me" means. Answer: a decision card from the last 14 days with no reply and no ledger answer; it leaves only on an answer or a silent 14-day expiry (R-64). Owner took all recommendations on 9 cards (ledger, 4 handoff issues; see CONTEXT.md). Left on Needs you: one owner-only task, infra bed morning sheet, float bed (expires Dec 21), HA device table. The homepage drops the answered cards at the next publish.
+Recheck: `bin/report-ledger list infra ci-weekly-2026-w50`; `grep -c 'card ask' ~/code/reports-content/index.html` after the next publish.
 ## Retry timer fix 2026-12-19 (4:34 to about 5:30 PM PT)
 Owner asked why publishing is not reliable. Answer: 233 of 264 pages since Dec 9 went live on the first try; most others
 need a later readback, which the retry timer does. The timer's monthly budget (100) was used up by Dec 17 by copies that

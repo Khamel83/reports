@@ -72,6 +72,8 @@ opens an issue in the page's repo; card quality is scored weekly in the morning 
 select the model. Select 'Use G2K' and select a specific threshold, and we'll select a model." Agents name a G2K
 quality threshold, never a model.
 
+Owner decisions, Dec 20, 2026, 2:21 PM PT (chat, "take all recommendations"): the recommended choice on 9 open decision cards (atlas phone-downloads, atlas bed, atlas adcore exception, janitor brief, HA phase 0 rebuild, HA phase 1 bridges, CI-weekly W50 school mail and Janitor CI wait). Recorded with `bin/report-ledger decide`; handed off as https://github.com/Khamel83/atlas/issues/1500, https://github.com/Khamel83/janitor/issues/957, https://github.com/Khamel83/infra/issues/3545 and https://github.com/Khamel83/third-street/issues/94. The HA device-table card stays open (a fact check, not a preference). Read as covering the cards only; the R-64 rule changes still wait for the owner.
+
 Owner decisions, Dec 15, 2026: reports were too thin (little explanation, no charts or diagrams). Every report explains the
 mechanism and the reasons (facts alone do not pass); is written for a cold read (background first); every decision gets a
 report with the option turned down, the reason and the undo; pictures carry the page; a repeating log or status loop is
