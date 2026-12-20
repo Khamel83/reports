@@ -1,4 +1,11 @@
 # Handoff
+## Retry timer fix 2026-12-19 (4:34 to about 5:30 PM PT)
+Owner asked why publishing is not reliable. Answer: 233 of 264 pages since Dec 9 went live on the first try; most others
+need a later readback, which the retry timer does. The timer's monthly budget (100) was used up by Dec 17 by copies that
+could never deploy (fixed Dec 18 by #88 and #93), so retries stopped with no alarm (#97). Live on forge 5:14 PM PT:
+#99 (budget counts only real deploys; superseded exits 0) and Infra #3507 (8 deploys a page; alarm on refusal). Counter
+reset once (owner). Owner set the cap to 500: Infra #3508 (deploy: `systemctl --user start chezmoi-update.service`).
+Recheck: `journalctl --user -u reports-retry -n 5`, `cat ~/.local/state/reports/retry-budget.json`, `bin/report pending`.
 ## Alarm path 2026-12-18
 `bin/report-alarm raise <publisher|morning|reply-push> <why>` opens one issue "Alarm: <source> is failing" in this repo (public: plain reason only; cooldown, no duplicate while one is open). Called by `bin/report` (3 failures in 2 hours), `bin/report-morning` (lock failures) and `bin/report-push` (120 polls in a row). Not live until the PR merges and forge pulls it. Recheck: `gh issue list -R Khamel83/reports --search "Alarm:"`. Way back: set `REPORT_ALARM=off`.
 
