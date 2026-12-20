@@ -177,7 +177,8 @@ class PublishStylesheet(unittest.TestCase):
         result = subprocess.run([REPORT, "retry", "d" * 32], capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         older = subprocess.run([REPORT, "retry", "c" * 32], capture_output=True, text=True, env=self.env)
-        self.assertNotEqual(older.returncode, 0)
+        self.assertEqual(older.returncode, 0, older.stderr)  # superseded is a clean end, not an alarm (reports#97)
+        self.assertIn("superseded", older.stderr)
         status = subprocess.run([REPORT, "status", "c" * 32], capture_output=True, text=True, env=self.env, check=True)
         self.assertEqual(json.loads(status.stdout)["state"], "superseded")
 
@@ -193,12 +194,54 @@ class PublishStylesheet(unittest.TestCase):
         result = subprocess.run([REPORT, "retry", "f" * 32], capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode, 0, result.stderr)
         older = subprocess.run([REPORT, "retry", "e" * 32], capture_output=True, text=True, env=other)
-        self.assertNotEqual(older.returncode, 0)
+        self.assertEqual(older.returncode, 0, older.stderr)
         self.assertIn("superseded", older.stderr)
         status = subprocess.run([REPORT, "status", "e" * 32], capture_output=True, text=True, env=other, check=True)
         self.assertEqual(json.loads(status.stdout)["state"], "superseded")
         pending = subprocess.run([REPORT, "pending"], capture_output=True, text=True, env=other, check=True)
         self.assertNotIn("e" * 32, pending.stdout)
+
+    def gate(self, code):
+        """A deploy gate that logs each call and answers `code` (the retry timer's budget, reports#97)."""
+        log = os.path.join(self.tmp, "gate-calls")
+        gate = os.path.join(self.tmp, "bin", "gate")
+        with open(gate, "w") as handle:
+            handle.write(f"#!/bin/sh\necho \"$1\" >> '{log}'\nexit {code}\n")
+        os.chmod(gate, os.stat(gate).st_mode | stat.S_IEXEC)
+        return dict(self.env, REPORTS_DEPLOY_GATE="sh " + gate), log  # command words, like "python3 retry-budget.py"
+
+    def test_closed_deploy_gate_stops_the_deploy_and_keeps_the_page_queued(self):
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        identifier = "a1" * 16
+        subprocess.run([REPORT, "enqueue", "demo", "gated", self.page, "--id", identifier],
+                       capture_output=True, text=True, env=self.env, check=True)
+        counter = os.path.join(self.tmp, "deploy-count")
+        with open(os.path.join(self.tmp, "bin", "npx"), "w") as handle:
+            handle.write(f"#!/bin/sh\necho deployed >> '{counter}'\n")
+        env, log = self.gate(75)
+        result = subprocess.run([REPORT, "retry", identifier], capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertFalse(os.path.exists(counter))
+        with open(log) as handle:
+            self.assertEqual(handle.read().split(), [identifier])
+        status = subprocess.run([REPORT, "status", identifier], capture_output=True, text=True, env=self.env, check=True)
+        self.assertEqual(json.loads(status.stdout)["state"], "pending")
+
+    def test_deploy_gate_is_not_asked_for_free_work(self):
+        """A readback after a recorded deploy and a superseded copy cost no budget."""
+        with open(self.page, "w") as handle:
+            handle.write(EXPLAINER)
+        env, log = self.gate(0)
+        for identifier in ("b1" * 16, "b2" * 16):
+            subprocess.run([REPORT, "enqueue", "demo", "free", self.page, "--id", identifier],
+                           capture_output=True, text=True, env=self.env, check=True)
+        newer = subprocess.run([REPORT, "retry", "b2" * 16], capture_output=True, text=True, env=env)
+        self.assertEqual(newer.returncode, 0, newer.stderr)
+        older = subprocess.run([REPORT, "retry", "b1" * 16], capture_output=True, text=True, env=env)
+        self.assertEqual(older.returncode, 0, older.stderr)
+        with open(log) as handle:
+            self.assertEqual(handle.read().split(), ["b2" * 16])  # one deploy, one gate call
 
     def test_concurrent_retries_deploy_once(self):
         with open(self.page, "w") as handle:

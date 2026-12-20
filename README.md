@@ -117,7 +117,11 @@ Origin availability is a precondition for a new deploy: the publisher must check
 A failed backup push is recorded when the subsequent origin check succeeds.
 The queue lock orders operations on one publisher host. Separate hosts do not share this lock. Current-content guards
 reject older requests when they see a newer published version, but concurrent deploys on separate hosts can still race.
-Use one publisher for strict ordering. A lightweight handoff uses `template/handoff.html`: set `<title>`, `report:kind` to `handoff`, and
+Use one publisher for strict ordering.
+A copy retired as `superseded` (a newer copy is delivered or queued) ends with exit 0 and no alarm.
+`REPORTS_DEPLOY_GATE`, when set, is a command (words split on spaces) that runs with the receipt ID just before each provider deploy; a
+non-zero exit stops the run with that code and keeps the page queued. The retry timer uses it for its budget, so
+readbacks and superseded copies cost no budget (reports#97). A lightweight handoff uses `template/handoff.html`: set `<title>`, `report:kind` to `handoff`, and
 `report:summary` to the short conclusion. Add `report:artifact` with an HTTPS URL when an original artifact exists.
 Put the answer, owner actions, and next checkpoint in the page. Use the same enqueue and delivery commands as a full report.
 

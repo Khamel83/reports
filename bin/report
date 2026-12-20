@@ -15,6 +15,25 @@ verify_live() {
     sleep "$delay"
   done
 }
+# REPORTS_DEPLOY_GATE: a command (words split on spaces, e.g. "python3 /path/retry-budget.py") that must allow each
+# provider deploy; it gets the receipt ID. It runs just before the deploy, after the free checks, so a copy retired as
+# superseded or a readback costs no budget (reports#97). A refusal keeps the page queued and exits with its code.
+deploy() {
+  # shellcheck disable=SC2086
+  if [ -n "${REPORTS_DEPLOY_GATE:-}" ]; then $REPORTS_DEPLOY_GATE "$id" || exit $?; fi
+  DO_NOT_TRACK=1 PAGECAST_TELEMETRY=0 npx --yes pagecast@0.7.0 pages deploy "$REPORTS_CONTENT_DIR" --project "$REPORTS_PROJECT" --json >/dev/null 9>&-
+}
+# A queue check that retires this copy as superseded ends the run cleanly: a newer copy is the one to deliver.
+current() {
+  local rc=0 record
+  "$queue" "$@" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  record=$("$queue" status "$id") || exit "$rc"
+  case "$record" in *'"state": "superseded"'*)
+    echo "$record"; echo "superseded: a newer copy of /$repo/$slug/ is delivered or queued; nothing to publish" >&2; exit 0 ;;
+  esac
+  exit "$rc"
+}
 case "${1:-}" in
   enqueue)
     [ $# -eq 4 ] || [ $# -eq 6 ] || { echo "usage: report enqueue <repo> <slug> <file.html> [--id <id>]" >&2; exit 2; }
@@ -81,9 +100,9 @@ fi
 dest="$REPORTS_CONTENT_DIR/$repo/$slug"
 exec 8>>"$queue_lock"
 python3 -I -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
-"$queue" latest "$id"
+current latest "$id"
 exec 8>&-
-"$queue" guard-current "$id" "$dest/index.html"
+current guard-current "$id" "$dest/index.html"
 # A completed deployment only needs readback; never redeploy it to chase stale indexes.
 checkpoint_dir=$(dirname "$file")
 if [ -f "$checkpoint_dir/checkpoint.json" ]; then
@@ -97,7 +116,7 @@ if [ -f "$checkpoint_dir/checkpoint.json" ]; then
   else
     : "${REPORTS_PROJECT:?}" "${CLOUDFLARE_API_TOKEN:?}" "${CLOUDFLARE_ACCOUNT_ID:?}"
     cd "$REPORTS_CONTENT_DIR"
-    DO_NOT_TRACK=1 PAGECAST_TELEMETRY=0 npx --yes pagecast@0.7.0 pages deploy "$REPORTS_CONTENT_DIR" --project "$REPORTS_PROJECT" --json >/dev/null 9>&-
+    deploy
     touch "$checkpoint_dir/deploy-confirmed"
     artifact_sha=$(verify_live "$id")
   fi
@@ -116,11 +135,11 @@ branch=$(git -C "$REPORTS_CONTENT_DIR" symbolic-ref --quiet --short HEAD || true
 if [ -n "$branch" ] && git -C "$REPORTS_CONTENT_DIR" rev-parse --verify -q "refs/remotes/origin/$branch" >/dev/null; then
   git -C "$REPORTS_CONTENT_DIR" merge --ff-only -q "refs/remotes/origin/$branch"
 fi
-"$queue" guard-current "$id" "$dest/index.html"
+current guard-current "$id" "$dest/index.html"
 # Recheck order immediately before preparation. The content lock serializes deploys.
 exec 8>>"$queue_lock"
 python3 -I -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX)'
-"$queue" latest "$id"
+current latest "$id"
 exec 8>&-
 mkdir -p "$dest" "$REPORTS_CONTENT_DIR/_"
 # Browsers keep /_/tokens.css for hours (the host sends max-age=14400), so every page links it with a version.
@@ -217,7 +236,7 @@ fi
 commit_sha=$(git -C "$REPORTS_CONTENT_DIR" rev-parse HEAD)
 "$queue" checkpoint "$id" "$dest/index.html" "$commit_sha" "$backup" "$REPORTS_CONTENT_DIR"
 cd "$REPORTS_CONTENT_DIR"  # Pagecast writes .pagecast/ into the current directory
-DO_NOT_TRACK=1 PAGECAST_TELEMETRY=0 npx --yes pagecast@0.7.0 pages deploy "$REPORTS_CONTENT_DIR" --project "$REPORTS_PROJECT" --json >/dev/null 9>&-
+deploy
 touch "$checkpoint_dir/deploy-confirmed"
 artifact_sha=$(verify_live "$id")
 "$queue" verify-current "$id" "$dest/index.html"
