@@ -28,6 +28,7 @@ sections:
           why: Nobody reads a transcript within the hour, so the delay costs nothing.
           if_no_answer: The worker stays on live calls.
           undo: One setting in the worker; switching back takes effect on the next call.
+          default: allowed        # R-64: with no answer in 3 days, take the recommended choice. Use never (or omit) for money, public exposure, deletes, legal steps
   - title: Background
     part: background                # required: what the thing is and why this happened, for a reader who did not watch (40 words or more)
     blocks:
