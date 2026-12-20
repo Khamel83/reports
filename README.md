@@ -74,6 +74,8 @@ A slug with a receipt in state `delivered` whose `delivered_at` is before the st
 
 ## Decision ledger
 
+Homepage bands (owner, Dec 20, 2026, R-64): **Needs you** shows only decision cards (`data-choices`) from the last 14 days; **Only you can do** shows tasks and reading (`.card task`, or `.card ask` without choices) from the same days; **Stale** folds every open item older than 14 days into one line, so nothing leaves the homepage silently. A task closes with `bin/report-ledger decide <repo> <slug> "<title>" done`.
+
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge
 (`~/.local/state/report-decisions.jsonl`), keyed by page and card question, with a hash of the card's text. An answer closes the card only while the card text

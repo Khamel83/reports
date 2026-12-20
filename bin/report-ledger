@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
 LEDGER = pathlib.Path(os.environ.get("REPORTS_LEDGER") or STATE_DIR / "report-decisions.jsonl")
 CONTENT_COPY = "_/decisions.jsonl"
-CARD = re.compile(r'<div class="card ask"[^>]*>\s*<h3[^>]*>(.*?)</h3>(.*?)(?=<div class="card|</section>|</main>|$)', re.S)
+CARD = re.compile(r'<div class="card (?:ask|task)"[^>]*>\s*<h3[^>]*>(.*?)</h3>(.*?)(?=<div class="card|</section>|</main>|$)', re.S)
 
 
 def norm(question):

@@ -8,8 +8,11 @@ env  : REPORTS_HOST (default reports.khamel.com)
 Kind and title come from each page's <meta name="report:kind"> and <title>; the repo is the folder name.
 The date is the page's last change: its last commit in the content repo, or now when this publish changes it.
 A publish of identical HTML is not a change and keeps the date, by design.
-Needs you: pages from the last NEEDS_DAYS days with a decision card (`.card ask`) and no owner reply since the page
-changed go first. Morning pages (they repeat other pages' asks) and all but the newest bed page of each repo are left out. Replies come from the local reply caches (bin/report-push, bin/report-replies); no network.
+Needs you: pages from the last NEEDS_DAYS days with a decision card (`.card ask` with data-choices) and no owner reply
+since the page changed go first. "Only you can do" lists notices (`.card ask` without data-choices, or `.card task`):
+tasks and reading for the owner, which a choice cannot close (owner, Dec 20, 2026, R-64). Open items older than
+NEEDS_DAYS fold into one "Stale" line with a count, so nothing leaves the homepage silently (owner, Dec 9 and Dec 20,
+2026). Morning pages (they repeat other pages' asks) and all but the newest bed page of each repo are left out. Replies come from the local reply caches (bin/report-push, bin/report-replies); no network.
 A page without <meta name="report:summary"> shows the first sentence of its lede instead.
 """
 import json
@@ -31,7 +34,7 @@ HOST = os.environ.get("REPORTS_HOST", "reports.khamel.com")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")  # the names bin/report accepts; anything else is not a report
 SHOWN = 6  # newest needs-you cards shown open
 NEEDS_DAYS = 14  # owner decision, Dec 9, 2026: finished pages leave the homepage after 14 days
-ASK = re.compile(r'<div class="card ask"[^>]*>\s*<h3>(.*?)</h3>', re.S)
+ASK = re.compile(r'<div class="card (ask|task)"([^>]*)>\s*<h3>(.*?)</h3>', re.S)
 LEDE = re.compile(r'<p class="lede">(.*?)</p>', re.S)
 VIEWS = {"day": ("/", "index.html"), "repo": ("/_/by-repo/", os.path.join("_", "by-repo", "index.html"))}
 
@@ -103,8 +106,12 @@ def collect(root):
             lede = LEDE.search(page)
             lede = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", lede.group(1)))).strip() if lede else ""
             first = re.match(r"(.+?[.!?])(\s|$)", lede)
-            asks = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", a))).strip() for a in ASK.findall(page)]
-            rows.append(dict(asks=[a for a in asks if a], briefs=briefs(page), cards=dict(ledger.cards(page)),
+            asks, tasks = [], []
+            for cls, attrs, q in ASK.findall(page):
+                q = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", q))).strip()
+                if q:  # a choice card is a decision; anything else is a task or reading for the owner (R-64)
+                    (asks if cls == "ask" and "data-choices=" in attrs else tasks).append(q)
+            rows.append(dict(asks=asks, tasks=tasks, briefs=briefs(page), cards=dict(ledger.cards(page)),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -183,13 +190,17 @@ def sync_ledger(root):
     return ledger.answered(rows)
 
 
-def needs_you(rows, now=None, done=None):
-    """Pages with open decision cards, newest first: changed in the last NEEDS_DAYS days, no reply since, and at least
-    one card the decision ledger does not show as answered (owner, Dec 13, 2026: an answer closes the card everywhere)."""
+def open_items(rows, now=None, done=None):
+    """Pages with open cards, newest first, split three ways: (needs, tasks, stale).
+
+    A card is open when the page has no owner reply since it changed and the decision ledger does not show the card
+    answered (owner, Dec 13, 2026: an answer closes the card everywhere). needs: decision cards from the last
+    NEEDS_DAYS days. tasks: notices from the last NEEDS_DAYS days (R-64). stale: pages whose open cards are older;
+    they stay on the homepage, folded, until answered (owner, Dec 20, 2026: nothing ages off silently)."""
     now = now or datetime.now(PT)
     done = done or {}
     answers = replied()
-    out, newest_bed = [], {}
+    needs, tasks, stale, newest_bed = [], [], [], {}
     for r in rows:  # rows are newest first
         if r["kind"] == "bed":
             newest_bed.setdefault(r["repo"], r["path"])
@@ -198,13 +209,27 @@ def needs_you(rows, now=None, done=None):
             continue  # a morning page repeats other pages' asks; a newer bed night replaces older ones
         repo, slug = r["path"].strip("/").split("/")
         last = answers.get((repo, slug))
+        if last and last >= r["when"]:
+            continue
         shown = r.get("cards", {})
-        open_asks = [a for a in r["asks"] if not ledger.is_closed(done, repo, slug, a, shown.get(a))]
-        if open_asks and (now - r["when"]).days < NEEDS_DAYS and not (last and last >= r["when"]):
-            out.append(dict(r, asks=open_asks,
-                            briefs=[b for b in r.get("briefs", [])
-                                    if not ledger.is_closed(done, repo, slug, b["q"], shown.get(b["q"]))]))
-    return out
+        is_open = lambda q: not ledger.is_closed(done, repo, slug, q, shown.get(q))
+        open_asks = [a for a in r["asks"] if is_open(a)]
+        open_tasks = [t for t in r.get("tasks", []) if is_open(t)]
+        if not (open_asks or open_tasks):
+            continue
+        if (now - r["when"]).days >= NEEDS_DAYS:
+            stale.append(dict(r, asks=open_asks + open_tasks, briefs=[]))
+            continue
+        if open_asks:
+            needs.append(dict(r, asks=open_asks, briefs=[b for b in r.get("briefs", []) if is_open(b["q"])]))
+        if open_tasks:
+            tasks.append(dict(r, asks=open_tasks, briefs=[]))
+    return needs, tasks, stale
+
+
+def needs_you(rows, now=None, done=None):
+    """Pages with open decision cards from the last NEEDS_DAYS days, newest first (see open_items)."""
+    return open_items(rows, now, done)[0]
 
 
 def needs_band(needs):
@@ -220,6 +245,29 @@ def needs_band(needs):
                   + "".join(card(r) for r in needs[SHOWN:]) + '</div>\n</details>\n<div>')
     return (f'<section>\n<h2>Needs you</h2>\n<p>Open decisions from the last {NEEDS_DAYS} days with no reply yet. '
             f'Answer on the page; it leaves this list when your reply arrives.</p>\n<div class="grid">\n{cards}</div>\n</section>\n')
+
+
+def item_band(title, intro, items, folded=False):
+    """A homepage band of open tasks or stale pages: one card per page, with its open items. Folded: one line."""
+    if not items:
+        return ""
+    cards = "".join(f'<div class="card"><h3><a href="{html.escape(r["path"])}">{html.escape(r["title"])}</a></h3>'
+                    f'{ask_text(r)}<p><small>{html.escape(r["repo"])} · {clock(r["when"])}</small></p></div>\n'
+                    for r in items)
+    grid = f'<div class="grid">\n{cards}</div>\n'
+    if folded:
+        grid = f'<details><summary>{len(items)} page{"s" if len(items) != 1 else ""}</summary>\n{grid}</details>\n'
+    return f'<section>\n<h2>{title}</h2>\n<p>{intro}</p>\n{grid}</section>\n'
+
+
+def tasks_band(tasks):
+    return item_band("Only you can do", "Tasks and reading the agents left for you. Not decisions: reply on the page, "
+                     "or tell the session it is done, and it leaves this list.", tasks)
+
+
+def stale_band(stale):
+    return item_band("Stale", f"Open items older than {NEEDS_DAYS} days. They stay here until answered or marked "
+                     "done, so nothing leaves the homepage silently.", stale, folded=True)
 
 
 def clock(when):
@@ -251,7 +299,7 @@ def morning_band(rows):
             f'<p><a class="btn" href="/morning/">Open the morning report</a></p></div>\n</section>\n')
 
 
-def render(view, rows, needs=()):
+def render(view, rows, needs=(), tasks=(), stale=()):
     groups = {}
     for row in rows:  # rows are newest first, so groups and their rows are too
         key = row["when"].strftime("%A, %B %-d, %Y") if view == "day" else row["repo"]
@@ -290,7 +338,7 @@ def render(view, rows, needs=()):
 <div class="stat"><b>{latest}</b>latest change</div>
 </div>
 </header>
-{needs_band(needs)}{morning_band(rows)}{sections}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times use Pacific time. New queued pages show their original request date; older pages show their last change.</footer>
+{needs_band(needs)}{tasks_band(tasks)}{morning_band(rows)}{sections}{stale_band(stale)}<footer class="meta">Made by <code>bin/report-index</code> at each publish. Times use Pacific time. New queued pages show their original request date; older pages show their last change.</footer>
 </main></body></html>
 """
 
@@ -305,12 +353,12 @@ def main():
         shutil.copyfile(os.path.join(root, latest["path"].strip("/"), "index.html"), copy)
     elif os.path.exists(copy):  # no morning page left: no stale copy
         os.remove(copy)
-    needs = needs_you(rows, done=sync_ledger(root))
+    needs, tasks, stale = open_items(rows, done=sync_ledger(root))
     for view, (_, target) in VIEWS.items():
         path = os.path.join(root, target)
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(render(view, rows, needs))
+            handle.write(render(view, rows, needs, tasks, stale))
     print(f"dashboard: {len(rows)} pages", file=sys.stderr)
 
 
