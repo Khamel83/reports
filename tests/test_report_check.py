@@ -59,6 +59,16 @@ class Check(unittest.TestCase):
         bad = GOOD.replace("<b>Keep it.</b> It costs nothing to keep.", "It costs nothing at all.")
         self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(bad))))
 
+    def test_short_choice_must_be_a_whole_label(self):
+        short = GOOD.replace('data-choices="Keep it|Drop it"', 'data-choices="A|No"')
+        short = short.replace("<dt>Keep it</dt>", "<dt>A</dt>").replace("<dt>Drop it</dt>", "<dt>No</dt>")
+        embedded = short.replace("<b>Keep it.</b> It costs nothing to keep.", "A later review is not the choice.")
+        self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(embedded))))
+        inside = short.replace("<b>Keep it.</b> It costs nothing to keep.", "Do not wait for a later review.")
+        self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(inside))))
+        named = short.replace("<b>Keep it.</b> It costs nothing to keep.", "A. A later review can wait.")
+        self.assertFalse(any("must name one of the choices" in p for p in rc.problems(page(named))))
+
     def test_more_cards_than_answer_controls(self):
         self.assertTrue(any("at most 12" in p for p in rc.problems(page(GOOD * 13))))
 

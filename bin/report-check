@@ -68,6 +68,20 @@ def words(fragment):
     return re.sub(r"\s+", " ", box.text_of(fragment)).strip()
 
 
+def names_choice(text, choice):
+    """True when `choice` is a whole label in `text`, not a substring of another word.
+
+    A label of one or two characters must also end like a label (punctuation or the whole text).
+    Otherwise "A" matches the article in "a later review".
+    """
+    token = rf"(?<![\w-]){re.escape(choice)}(?![\w-])"
+    if not re.search(token, text, re.I):
+        return False
+    if len(choice) > 2:
+        return True
+    return bool(re.search(token + r"\s*[.:;,)]", text, re.I) or re.fullmatch(re.escape(choice), text.strip(), re.I))
+
+
 def cards(page):
     """(question, choices, card html) for each decision card, in page order."""
     page = box.OLD_ASK.sub("", page)
@@ -266,7 +280,7 @@ def card_problems(page):
         if extra:
             out.append(f"{name}: result for {extra[0]!r}, which is not one of data-choices (labels must match exactly)")
         rec = fields.get("recommend", "")
-        if rec and not any(c.lower() in rec.lower() for c in choices):
+        if rec and not any(names_choice(rec, c) for c in choices):
             out.append(f'{name}: "Recommended" must name one of the choices')
     return out
 
