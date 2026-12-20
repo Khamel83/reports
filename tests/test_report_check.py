@@ -271,9 +271,19 @@ class Default(unittest.TestCase):  # R-64
 
     def test_never_subjects_and_a_recommendation_that_is_not_first_are_refused(self):
         bad = self.ALLOWED.replace("The demo widget on the test page.", "Delete the demo widget data.")
-        self.assertIn('is about "Delete"', "\n".join(rc.problems(page(bad))))
+        self.assertIn('names "Delete"', "\n".join(rc.problems(page(bad))))
         second = self.ALLOWED.replace("<b>Keep it.</b> It costs nothing to keep.", "<b>Drop it.</b> Less to keep.")
-        self.assertIn("must start with the first choice", "\n".join(rc.problems(page(second))))
+        self.assertIn("exactly", "\n".join(rc.problems(page(second))))
+
+    def test_the_recommendation_must_be_exactly_the_first_choice(self):  # reviewer, PR 109: "A|Approve"
+        card = (self.ALLOWED.replace('data-choices="Keep it|Drop it"', 'data-choices="Keep|Keep it"')
+                .replace("<dt>Drop it</dt>", "<dt>Keep</dt>").replace("Keep the demo widget on the test page?</h3>",
+                "Keep the demo widget on the test page?</h3>"))
+        self.assertIn("exactly", "\n".join(rc.problems(page(card))))
+
+    def test_a_delete_named_anywhere_in_the_card_blocks_the_default(self):
+        bad = self.ALLOWED.replace("The widget leaves the page.", "Remove old backups of the widget.")
+        self.assertIn('names "Remove"', "\n".join(rc.problems(page(bad))))
 
 if __name__ == "__main__":
     unittest.main()

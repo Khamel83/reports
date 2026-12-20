@@ -59,6 +59,41 @@ def card_hash(question, body):
     return hashlib.sha256(f"{flat(question)}\n{flat(REPLY_BOX.sub(' ', body))}".encode()).hexdigest()[:16]
 
 
+# Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. Fail closed: a card
+# that names any of these anywhere in its text (question, About, choices, results, Recommended) never defaults, and
+# bin/report-check refuses it when it asks to. The list is a net, not a proof: the default issue also tells the acting
+# session not to act on such a step without the owner.
+NEVER_DEFAULT = re.compile(
+    r"\$\s?\d|\b(money|pay|paid|payment|purchase|buy|bought|spend|spending|subscription|subscribe|billing|invoice|"
+    r"charge|price|pricing|upgrade|account|sign[ -]?up|credit|refund|delete|deletion|remove|removal|prune|purge|wipe|"
+    r"erase|destroy|overwrite|truncate|forget|rm|public|publicly|dns|firewall|funnel|expose|exposure|port|tunnel|"
+    r"access policy|legal|court|attorney|lawyer|lawsuit|contract|tax|filing|custody)\b", re.I)
+RECOMMEND = re.compile(r'<dd data-f="recommend">(.*?)</dd>', re.S)
+
+
+def recommended_choice(body):
+    """The choice a card recommends: the bold lead of its Recommended field ("<b>Keep it.</b> why"), without the end dot."""
+    found = RECOMMEND.search(body)
+    lead = re.match(r"\s*<b>(.*?)</b>", found.group(1), re.S) if found else None
+    return flat(lead.group(1)).rstrip(".").strip() if lead else ""
+
+
+def default_choice(attrs, question, body):
+    """(choice, "") when the card may default, else ("", why not). It may when it is marked data-default="allowed",
+    its recommended choice is exactly the first of data-choices, and no never-default subject is named in it."""
+    if 'data-default="allowed"' not in attrs:
+        return "", ""
+    given = re.search(r'data-choices="([^"]*)"', attrs)
+    choices = [c.strip() for c in html.unescape(given.group(1)).split("|")] if given else []
+    rec = recommended_choice(body)
+    if not choices or rec != choices[0]:
+        return "", f'its "Recommended" must start with the first choice in bold, exactly: <b>{choices[0] if choices else "?"}.</b>'
+    hit = NEVER_DEFAULT.search(f"{flat(question)} {flat(REPLY_BOX.sub(' ', body))} {' '.join(choices)}")
+    if hit:
+        return "", f'it names "{hit.group(0)}"; money, public exposure, deletes and legal steps never default'
+    return choices[0], ""
+
+
 def cards(page):
     """(question text, card hash) of each decision card on a page."""
     return [(" ".join(html.unescape(re.sub(r"<[^>]+>", "", q)).split()), card_hash(q, body)) for q, body in CARD.findall(page)]

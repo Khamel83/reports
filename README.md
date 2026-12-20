@@ -82,8 +82,10 @@ changed. The recommended choice must be the first of `data-choices`. The homepag
 <choice>". Once an hour `bin/report-push` opens an issue "Decision defaulted: <repo>/<slug>" in the page's repo, then
 writes a `default` row to the ledger (the card closes); the morning report lists each default so the owner can overrule
 it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
-steps never default: `bin/report-check` refuses a card that allows a default and names such a subject in its question or
-About line. Way back: drop the mark (`default: never`), or set `DEFAULT_DAYS` very high in `bin/report-index`.
+steps never default: a card that names such a subject anywhere in its text never defaults, and `bin/report-check`
+refuses it when it asks to (the word list is a net, not a proof; the default issue also tells the session not to act on
+such a step without the owner). The recommended choice must be exactly the first choice, in bold. Before it opens the
+issue and again before it writes the row, the job reads the page, the ledger and the replies again. Way back: drop the mark (`default: never`), or set `DEFAULT_DAYS` very high in `bin/report-index`.
 
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge

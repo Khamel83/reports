@@ -171,9 +171,10 @@ def open_issue(r, why=""):
         return ""
 
 
-def open_default_issue(r, picks):
+def open_default_issue(r, picks, recheck=lambda: True):
     """An issue in the page's repo: these cards took their recommended choice after 3 days with no answer (R-64).
-    Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets the page link only."""
+    Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets the page link only.
+    recheck() runs just before the issue: when the owner answered or the page changed meanwhile, no issue opens."""
     repo, slug = line(r["repo"], 64), line(r["path"].strip("/").split("/")[-1], 128)
     if not REPO_NAME.fullmatch(repo):
         return ""
@@ -190,13 +191,43 @@ def open_default_issue(r, picks):
                   if seen.stdout.strip() == "true" else f"- {len(picks)} card(s); read them on the page.\n")
         body = (f"Omar did not answer these cards on {url} in 3 days. Each card allowed a default, so each took its "
                 f"recommended choice (owner decision, Dec 20, 2026, Khamel83/reports R-64):\n\n{listed}\n"
-                "The session for this repo: act on each choice, record it in CONTEXT.md, and close this issue. "
-                "Omar can overrule on the page or here.")
+                f"Before you act, run `bin/report-ledger list {repo} {slug}` on forge (reports repo). Act only on a card "
+                "it shows as answered by this default; a newer answer from Omar wins. Do not act on any step that "
+                "spends money, changes public exposure, deletes data or is a legal step: ask Omar instead. "
+                "Then record the choice in CONTEXT.md and close this issue. Omar can overrule on the page or here.")
+        if not recheck():
+            return ""
         made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Decision defaulted: {repo}/{slug}",
                    "--body", body], token)
         return made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
     except (OSError, subprocess.TimeoutExpired):
         return ""
+
+
+def still_due(root, r, picks, state):
+    """Read the page, the ledger and the replies again: each card still has the same text and default, is unanswered,
+    and the page has no reply since it changed (also replies this process read but has not saved yet)."""
+    repo, slug = r["path"].strip("/").split("/")
+    try:
+        page = open(os.path.join(root, repo, slug, "index.html"), encoding="utf-8").read()
+    except OSError:
+        return False
+    shown, may = dict(ledger.cards(page)), index.defaults(page)
+    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
+    for q, choice in picks:
+        if shown.get(q) != r["cards"].get(q) or may.get(q) != choice or ledger.is_closed(done, repo, slug, q, shown.get(q)):
+            return False
+    sent = [x.get("sent_at") for x in state.get("replies", []) if (x.get("repo"), x.get("slug")) == (repo, slug)]
+    last = index.replied().get((repo, slug))
+    for at in sent:
+        try:
+            when = index.datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+        except ValueError:
+            return False  # an unreadable reply time: never guess
+        if when.tzinfo is None:  # a time with no offset is read as UTC
+            when = when.replace(tzinfo=index.timezone.utc)
+        last = max(last, when) if last else when
+    return not (last and last >= r["when"])
 
 
 DEFAULTS_EVERY = 3600  # seconds between content scans for due defaults
@@ -213,11 +244,21 @@ def take_defaults(state, now, content=None):
     pages = {}
     for r, q, choice in index.due_defaults(index.collect(root), done=done):
         pages.setdefault(r["path"], (r, []))[1].append((q, choice))
+    failed = {k: v for k, v in state.get("defaults_failed", {}).items() if k in pages}  # pages still due only
+    state["defaults_failed"] = failed
+    order = sorted(pages, key=lambda path: failed.get(path, float("-inf")))  # never tried first, then the longest-failed: no starving
     taken = []
-    for r, picks in list(pages.values())[:DEFAULTS_PER_HOUR]:
-        issue = open_default_issue(r, picks)
+    for path in order[:DEFAULTS_PER_HOUR]:
+        r, picks = pages[path]
+        check = lambda: still_due(root, r, picks, state)
+        issue = open_default_issue(r, picks, check)
         if not issue:
-            print(f"default issue for {r['path']} not opened; next try in an hour", flush=True)
+            failed[path] = now
+            print(f"default issue for {path} not opened (or no longer due); next try in an hour", flush=True)
+            continue
+        failed.pop(path, None)
+        if not check():  # the owner answered while the issue opened: it says to act only on a ledger default row
+            print(f"{path} changed while its default issue opened ({issue}); no default recorded", flush=True)
             continue
         repo, slug = r["path"].strip("/").split("/")
         for q, choice in picks:
