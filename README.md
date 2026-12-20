@@ -79,13 +79,14 @@ Homepage bands (owner, Dec 20, 2026, R-64): **Needs you** shows only decision ca
 Defaults (owner, Dec 20, 2026, 2:27 PM PT, R-64): a decision card marked `data-default="allowed"` (builder:
 `default: allowed`) takes its recommended choice when the owner has not answered or replied for 3 days after the page
 changed. The recommended choice must be the first of `data-choices`. The homepage shows "No answer by <date>: takes
-<choice>". Once an hour `bin/report-push` opens an issue "Decision defaulted: <repo>/<slug>" in the page's repo, then
-writes a `default` row to the ledger (the card closes); the morning report lists each default so the owner can overrule
+<choice>". Once an hour `bin/report-push` writes a `default` row to the ledger (the card closes), checking under the ledger's lock
+that no answer came and that the page file is the one it scanned; then it opens an issue "Decision defaulted:
+<repo>/<slug>" in the page's repo and writes a `default-notice` row (the ledger is the queue, so a failed issue is
+tried again the next hour; a default the owner overruled first gets no issue); the morning report lists each default so the owner can overrule
 it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
 steps never default: a card that names such a subject anywhere in its text never defaults, and `bin/report-check`
 refuses it when it asks to (the word list is a net, not a proof; the default issue also tells the session not to act on
-such a step without the owner). The recommended choice must be exactly the first choice, in bold. Before it opens the
-issue and again before it writes the row, the job reads the page, the ledger and the replies again. Way back: drop the mark (`default: never`), or set `DEFAULT_DAYS` very high in `bin/report-index`.
+such a step without the owner). The recommended choice must be exactly the first choice, in bold.  Way back: drop the mark (`default: never`), or set `DEFAULT_DAYS` very high in `bin/report-index`.
 
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge

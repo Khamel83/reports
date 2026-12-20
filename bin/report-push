@@ -12,8 +12,8 @@ Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a mo
 the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per try to open a lost reply's
 issue (App token, repo visibility, issue), at most 12 tries 15 minutes apart; none otherwise.
 Defaults (owner, Dec 20, 2026, R-64): at most once an hour this reads the content tree (no network) for cards marked
-data-default="allowed" with no answer for 3 days. For each it opens an issue in the page's repo, then writes a
-"default" ledger row (the card closes). GitHub: 0 requests in an hour with nothing due; else 3 a page (App token,
+data-default="allowed" with no answer for 3 days. For each it writes a "default" ledger row (the card closes; under
+the ledger lock, so no answer is overwritten), then opens one issue per page in its repo and writes a "default-notice" row. GitHub: 0 requests in an hour with nothing due; else 3 a page (App token,
 visibility, issue), at most DEFAULTS_PER_HOUR pages an hour, so at most 15 an hour and about 11,000 a month if every
 hour failed; a few a week expected (the App quota is 5,000 an hour).
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr),
@@ -171,11 +171,10 @@ def open_issue(r, why=""):
         return ""
 
 
-def open_default_issue(r, picks, recheck=lambda: True):
-    """An issue in the page's repo: these cards took their recommended choice after 3 days with no answer (R-64).
-    Three GitHub requests: an App token, the repo's visibility, the issue. A public repo gets the page link only.
-    recheck() runs just before the issue: when the owner answered or the page changed meanwhile, no issue opens."""
-    repo, slug = line(r["repo"], 64), line(r["path"].strip("/").split("/")[-1], 128)
+def open_default_issue(repo, slug, picks):
+    """An issue in the page's repo for cards the ledger already shows answered by their default (R-64). Three GitHub
+    requests: an App token, the repo's visibility, the issue. A public repo gets the page link only."""
+    repo, slug = line(repo, 64), line(slug, 128)
     if not REPO_NAME.fullmatch(repo):
         return ""
     try:
@@ -189,14 +188,12 @@ def open_default_issue(r, picks, recheck=lambda: True):
         url = f"https://reports.khamel.com/{repo}/{slug}/"
         listed = ("".join(f"- {line(q, 200)} **{line(c, 80)}**\n" for q, c in picks)
                   if seen.stdout.strip() == "true" else f"- {len(picks)} card(s); read them on the page.\n")
-        body = (f"Omar did not answer these cards on {url} in 3 days. Each card allowed a default, so each took its "
-                f"recommended choice (owner decision, Dec 20, 2026, Khamel83/reports R-64):\n\n{listed}\n"
-                f"Before you act, run `bin/report-ledger list {repo} {slug}` on forge (reports repo). Act only on a card "
-                "it shows as answered by this default; a newer answer from Omar wins. Do not act on any step that "
-                "spends money, changes public exposure, deletes data or is a legal step: ask Omar instead. "
-                "Then record the choice in CONTEXT.md and close this issue. Omar can overrule on the page or here.")
-        if not recheck():
-            return ""
+        body = (f"Omar did not answer these cards on {url} in 3 days. Each card allowed a default, so the decision "
+                f"ledger now records its recommended choice (owner decision, Dec 20, 2026, Khamel83/reports R-64):\n\n{listed}\n"
+                f"Before you act, run `bin/report-ledger list {repo} {slug}` on forge (reports repo): a newer answer from "
+                "Omar wins over the default. Do not act on any step that spends money, changes public exposure, deletes "
+                "data or is a legal step: ask Omar instead. Then record the choice in CONTEXT.md and close this issue. "
+                "Omar can overrule on the page or here.")
         made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Decision defaulted: {repo}/{slug}",
                    "--body", body], token)
         return made.stdout.strip().splitlines()[-1] if made.returncode == 0 and made.stdout.strip() else ""
@@ -204,69 +201,99 @@ def open_default_issue(r, picks, recheck=lambda: True):
         return ""
 
 
-def still_due(root, r, picks, state):
-    """Read the page, the ledger and the replies again: each card still has the same text and default, is unanswered,
-    and the page has no reply since it changed (also replies this process read but has not saved yet)."""
-    repo, slug = r["path"].strip("/").split("/")
+def page_sha(root, path):
     try:
-        page = open(os.path.join(root, repo, slug, "index.html"), encoding="utf-8").read()
+        return hashlib.sha256(pathlib.Path(root, path.strip("/"), "index.html").read_bytes()).hexdigest()
     except OSError:
-        return False
-    shown, may = dict(ledger.cards(page)), index.defaults(page)
-    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
-    for q, choice in picks:
-        if shown.get(q) != r["cards"].get(q) or may.get(q) != choice or ledger.is_closed(done, repo, slug, q, shown.get(q)):
-            return False
-    sent = [x.get("sent_at") for x in state.get("replies", []) if (x.get("repo"), x.get("slug")) == (repo, slug)]
+        return ""
+
+
+def replied_since(repo, slug, when, state):
+    """True when the page has an owner reply at or after `when`: saved caches, and replies this process holds unsaved."""
     last = index.replied().get((repo, slug))
-    for at in sent:
+    for x in state.get("replies", []):
+        if (x.get("repo"), x.get("slug")) != (repo, slug):
+            continue
         try:
-            when = index.datetime.fromisoformat(str(at).replace("Z", "+00:00"))
+            at = index.datetime.fromisoformat(str(x.get("sent_at")).replace("Z", "+00:00"))
         except ValueError:
-            return False  # an unreadable reply time: never guess
-        if when.tzinfo is None:  # a time with no offset is read as UTC
-            when = when.replace(tzinfo=index.timezone.utc)
-        last = max(last, when) if last else when
-    return not (last and last >= r["when"])
+            return True  # an unreadable reply time: never guess
+        at = at if at.tzinfo else at.replace(tzinfo=index.timezone.utc)
+        last = max(last, at) if last else at
+    return bool(last and last >= when)
 
 
 DEFAULTS_EVERY = 3600  # seconds between content scans for due defaults
-DEFAULTS_PER_HOUR = 5  # pages handled in one scan; the rest wait for the next hour
+DEFAULTS_PER_HOUR = 5  # pages whose issue is tried in one run; the rest wait for the next hour
+
+
+def record_defaults(root, state):
+    """Write a "default" ledger row for each due card. The last check and the write happen under the ledger's lock,
+    which every answer writer also takes (bin/report-ledger append), so an answer is never overwritten by a default.
+    The check also needs the page file to be byte for byte the one scanned: a republish restarts the 3-day clock."""
+    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
+    written = []
+    for r, q, choice in index.due_defaults(index.collect(root), done=done):
+        repo, slug = r["path"].strip("/").split("/")
+        sha, key, card = page_sha(root, r["path"]), ledger.card_key(repo, slug, q), r["cards"].get(q, "")
+
+        def still_due(current):
+            page = pathlib.Path(root, repo, slug, "index.html")
+            return (bool(sha) and page_sha(root, r["path"]) == sha
+                    and index.defaults(page.read_text(encoding="utf-8")).get(q) == choice
+                    and not ledger.is_closed(current, repo, slug, q, card)
+                    and not replied_since(repo, slug, r["when"], state))
+
+        row = ledger.append_if(dict(repo=repo, slug=slug, key=key, question=ledger.norm(q), card=card, answer=choice,
+                                    source="default", page=sha), still_due,
+                               extra=(os.path.join(root, ledger.CONTENT_COPY),))
+        if row:
+            written.append(row)
+            print(f"defaulted {r['path']}: {q[:80]} -> {choice}", flush=True)
+    return written
+
+
+def notify_defaults(root, state, now):
+    """Open one issue per page for default rows that have no notice row yet; then write a "default-notice" row for
+    each, with the issue link. The ledger is the queue, so a crash or a failed issue is retried the next hour.
+    A default that the owner overruled before its issue opened gets a notice row with no issue (nothing to act on)."""
+    rows = ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER)
+    noticed = {(x.get("key"), x.get("default_at")) for x in rows if x.get("source") == "default-notice"}
+    done = ledger.answered(rows)
+    pages = {}
+    for x in rows:
+        if x.get("source") == "default" and (x.get("key"), x.get("at")) not in noticed:
+            pages.setdefault((x.get("repo"), x.get("slug")), []).append(x)
+    failed = {k: v for k, v in state.get("defaults_failed", {}).items() if tuple(k.split("/", 1)) in pages}
+    state["defaults_failed"] = failed
+    order = sorted(pages, key=lambda k: failed.get("/".join(k), float("-inf")))  # never tried first: no starving
+    sent = []
+    for repo, slug in order[:DEFAULTS_PER_HOUR]:
+        items = pages[(repo, slug)]
+        live = [x for x in items if (done.get(x["key"]) or {}).get("source") == "default"
+                and done[x["key"]].get("at") == x["at"]]  # still the newest answer: the owner did not overrule it
+        issue = open_default_issue(repo, slug, [(x["question"], x["answer"]) for x in live]) if live else ""
+        if live and not issue:
+            failed[f"{repo}/{slug}"] = now
+            print(f"default issue for {repo}/{slug} not opened; next try in an hour", flush=True)
+            continue
+        failed.pop(f"{repo}/{slug}", None)
+        for x in items:
+            ledger.append(dict(repo=repo, slug=slug, key=x["key"], default_at=x["at"], issue=issue if x in live else "",
+                               source="default-notice"))
+        sent.append((repo, slug, issue))
+        print(f"default issue for {repo}/{slug}: {issue or 'none (overruled first)'}", flush=True)
+    return sent
 
 
 def take_defaults(state, now, content=None):
-    """Once an hour: each due default gets its issue first, then its ledger row; a failed issue is tried next hour."""
+    """Once an hour: record due defaults (atomic with answers), then open the issues the ledger still owes."""
     if "defaults_at" in state and now - state["defaults_at"] < DEFAULTS_EVERY:
         return []
     state["defaults_at"] = now
     root = content or ledger.content_dir()
-    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
-    pages = {}
-    for r, q, choice in index.due_defaults(index.collect(root), done=done):
-        pages.setdefault(r["path"], (r, []))[1].append((q, choice))
-    failed = {k: v for k, v in state.get("defaults_failed", {}).items() if k in pages}  # pages still due only
-    state["defaults_failed"] = failed
-    order = sorted(pages, key=lambda path: failed.get(path, float("-inf")))  # never tried first, then the longest-failed: no starving
-    taken = []
-    for path in order[:DEFAULTS_PER_HOUR]:
-        r, picks = pages[path]
-        check = lambda: still_due(root, r, picks, state)
-        issue = open_default_issue(r, picks, check)
-        if not issue:
-            failed[path] = now
-            print(f"default issue for {path} not opened (or no longer due); next try in an hour", flush=True)
-            continue
-        failed.pop(path, None)
-        if not check():  # the owner answered while the issue opened: it says to act only on a ledger default row
-            print(f"{path} changed while its default issue opened ({issue}); no default recorded", flush=True)
-            continue
-        repo, slug = r["path"].strip("/").split("/")
-        for q, choice in picks:
-            ledger.append(dict(repo=repo, slug=slug, key=ledger.card_key(repo, slug, q), question=ledger.norm(q),
-                               card=r["cards"].get(q, ""), answer=choice, source="default", issue=issue))
-            taken.append((r["path"], q, choice))
-        print(f"defaulted {len(picks)} card(s) on {r['path']}: {issue}", flush=True)
-    return taken
+    record_defaults(root, state)
+    return notify_defaults(root, state, now)
 
 
 ISSUE_RETRY = 900  # seconds between tries to open the issue of a lost reply

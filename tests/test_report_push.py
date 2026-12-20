@@ -241,54 +241,65 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(self.inbox.calls, 720)
 
 
-    def test_a_due_default_opens_one_issue_then_closes_the_card_and_costs_3_requests_an_hour(self):  # R-64
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        os.makedirs(os.path.join(content, "demo", "p"), exist_ok=True)
-        with open(os.path.join(content, "demo", "p", "index.html"), "w") as f:
-            f.write('<title>P</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
-                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
-                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
-        for n in range(720):  # one hour at the 5 s poll
-            self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 3)  # App token, visibility, issue
-        rows = self.push.ledger.read(self.push.ledger.LEDGER)
-        self.assertEqual([(r["source"], r["answer"]) for r in rows], [("default", "Keep it")])
-        for n in range(720, 1440):  # the next hour: the card is closed, nothing more
-            self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 3)
-
-    def test_a_failed_default_issue_writes_no_row_and_retries_only_hourly(self):
-        with open(os.environ["GH_BIN"], "w") as f:
-            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        os.makedirs(os.path.join(content, "demo", "p"), exist_ok=True)
-        with open(os.path.join(content, "demo", "p", "index.html"), "w") as f:
-            f.write('<title>P</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
-                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
-                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
-        for n in range(720):
-            self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 2)  # token, then the failed visibility read; no issue
-        self.assertEqual(self.push.ledger.read(self.push.ledger.LEDGER), [])
-
-    def due_page(self, slug="p"):
+    def due_page(self, slug="p", body=""):
         content = os.environ["REPORTS_CONTENT_DIR"]
         os.makedirs(os.path.join(content, "demo", slug), exist_ok=True)
         with open(os.path.join(content, "demo", slug, "index.html"), "w") as f:
-            f.write(f'<title>{slug}</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
+            f.write(f'<title>{slug}</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">{body}'
                     '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
                     '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
 
-    def test_an_answer_that_arrives_before_the_issue_stops_the_default(self):  # reviewer, PR 109
+    def sources(self):
+        return [(r["source"], r.get("answer") or r.get("issue")) for r in self.push.ledger.read(self.push.ledger.LEDGER)]
+
+    def test_a_due_default_is_recorded_then_one_issue_opens_and_costs_3_requests_an_hour(self):  # R-64
         self.due_page()
-        rows = self.push.index.collect(os.environ["REPORTS_CONTENT_DIR"])
-        r = rows[0]
-        self.assertTrue(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [("Keep the demo widget?", "Keep it")], {}))
-        self.push.ledger.append(dict(repo="demo", slug="p", key=self.push.ledger.card_key("demo", "p", "Keep the demo widget?"),
-                                     card=r["cards"]["Keep the demo widget?"], answer="Drop it", source="chat"))
-        self.assertFalse(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [("Keep the demo widget?", "Keep it")], {}))
+        for n in range(720):  # one hour at the 5 s poll
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 3)  # App token, visibility, issue
+        self.assertEqual(self.sources(), [("default", "Keep it"), ("default-notice", "https://github.com/Khamel83/x/issues/9")])
+        for n in range(720, 1440):  # the next hour: the card is closed and noticed, nothing more
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 3)
+
+    def test_a_failed_issue_keeps_the_default_and_retries_hourly_from_the_ledger(self):
+        self.due_page()
+        with open(os.environ["GH_BIN"], "w") as f:
+            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
+        for n in range(720):
+            self.push.step("x", self.state, n * 5)
+        self.assertEqual(len(self.gh_calls()), 2)  # token, then the failed visibility read; no issue
+        self.assertEqual(self.sources(), [("default", "Keep it")])  # recorded; the issue is still owed
+        self.push.step("x", self.state, 3600)
+        self.assertEqual(len(self.gh_calls()), 4)  # tried again the next hour, not sooner
+
+    def test_an_owner_answer_wins_before_and_after_the_default(self):  # reviewer, PRs 109 and 111
+        self.due_page()
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        L = self.push.ledger
+        card = dict(L.cards(open(os.path.join(content, "demo", "p", "index.html")).read()))["Keep the demo widget?"]
+        L.append(dict(repo="demo", slug="p", key=L.card_key("demo", "p", "Keep the demo widget?"), card=card,
+                      answer="Drop it", source="chat"))
+        self.assertEqual(self.push.record_defaults(content, {}), [])  # answered: no default
+        self.due_page("q")
+        self.assertEqual(len(self.push.record_defaults(content, {})), 1)
+        L.append(dict(repo="demo", slug="q", key=L.card_key("demo", "q", "Keep the demo widget?"), card=card,
+                      answer="Drop it", source="chat"))  # the owner answers after the default, before its issue
+        self.push.notify_defaults(content, {}, 0)
+        self.assertEqual(self.gh_calls(), [])  # nothing to act on: no issue
+        self.assertEqual(self.sources()[-1], ("default-notice", ""))
+
+    def test_a_reply_or_a_changed_page_stops_the_default(self):
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
         unsaved = {"replies": [{"repo": "demo", "slug": "p", "sent_at": "2099-01-01T00:00:00"}]}
-        self.assertFalse(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [], unsaved))
+        self.assertEqual(self.push.record_defaults(content, unsaved), [])
+        real = self.push.page_sha
+        self.push.page_sha = lambda root, path, n=[0]: (n.__setitem__(0, n[0] + 1), f"sha{n[0]}")[1]  # republished
+        try:
+            self.assertEqual(self.push.record_defaults(content, {}), [])
+        finally:
+            self.push.page_sha = real
 
     def test_failed_pages_go_to_the_back_so_others_get_a_turn(self):
         for n in range(7):
@@ -296,10 +307,10 @@ class ReportPush(unittest.TestCase):
         with open(os.environ["GH_BIN"], "w") as f:  # every issue fails
             f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
         self.push.take_defaults(self.state, 0)
-        first = set(self.state["defaults_failed"])
+        self.assertEqual(len(self.state["defaults_failed"]), 5)
         self.push.take_defaults(self.state, 3600)
-        self.assertEqual(len(first), 5)
-        self.assertTrue({"/demo/p5/", "/demo/p6/"} <= set(self.state["defaults_failed"]))
+        self.assertTrue({"demo/p5", "demo/p6"} <= set(self.state["defaults_failed"]))
+
 
 if __name__ == "__main__":
     unittest.main()
