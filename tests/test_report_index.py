@@ -133,5 +133,11 @@ class Defaults(unittest.TestCase):  # R-64
         self.assertEqual(index.due_defaults([old], NOW, done), [])
         self.assertIn("No answer by Dec 11: takes <b>Keep it</b>.", index.needs_band([r]))
 
+    def test_a_prefix_or_a_never_subject_does_not_default(self):
+        prefix = self.CARD.replace('data-choices="Keep it|Drop it"', 'data-choices="Keep|Keep it"')
+        self.assertEqual(index.defaults(prefix.format(mark=' data-default="allowed"', rec="Keep it")), {})
+        spend = self.CARD.replace("Costs nothing.", "Spend $40 a month.")
+        self.assertEqual(index.defaults(spend.format(mark=' data-default="allowed"', rec="Keep it")), {})
+
 if __name__ == "__main__":
     unittest.main()

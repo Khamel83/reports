@@ -271,5 +271,35 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(len(self.gh_calls()), 2)  # token, then the failed visibility read; no issue
         self.assertEqual(self.push.ledger.read(self.push.ledger.LEDGER), [])
 
+    def due_page(self, slug="p"):
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        os.makedirs(os.path.join(content, "demo", slug), exist_ok=True)
+        with open(os.path.join(content, "demo", slug, "index.html"), "w") as f:
+            f.write(f'<title>{slug}</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">'
+                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
+                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
+
+    def test_an_answer_that_arrives_before_the_issue_stops_the_default(self):  # reviewer, PR 109
+        self.due_page()
+        rows = self.push.index.collect(os.environ["REPORTS_CONTENT_DIR"])
+        r = rows[0]
+        self.assertTrue(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [("Keep the demo widget?", "Keep it")], {}))
+        self.push.ledger.append(dict(repo="demo", slug="p", key=self.push.ledger.card_key("demo", "p", "Keep the demo widget?"),
+                                     card=r["cards"]["Keep the demo widget?"], answer="Drop it", source="chat"))
+        self.assertFalse(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [("Keep the demo widget?", "Keep it")], {}))
+        unsaved = {"replies": [{"repo": "demo", "slug": "p", "sent_at": "2099-01-01T00:00:00"}]}
+        self.assertFalse(self.push.still_due(os.environ["REPORTS_CONTENT_DIR"], r, [], unsaved))
+
+    def test_failed_pages_go_to_the_back_so_others_get_a_turn(self):
+        for n in range(7):
+            self.due_page(f"p{n}")
+        with open(os.environ["GH_BIN"], "w") as f:  # every issue fails
+            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
+        self.push.take_defaults(self.state, 0)
+        first = set(self.state["defaults_failed"])
+        self.push.take_defaults(self.state, 3600)
+        self.assertEqual(len(first), 5)
+        self.assertTrue({"/demo/p5/", "/demo/p6/"} <= set(self.state["defaults_failed"]))
+
 if __name__ == "__main__":
     unittest.main()

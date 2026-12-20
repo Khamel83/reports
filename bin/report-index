@@ -25,7 +25,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
 
@@ -193,20 +193,12 @@ def sync_ledger(root):
 
 
 def defaults(page):
-    """Question -> the choice it takes with no answer, for each card marked data-default="allowed" (R-64). Fail closed:
-    the recommended choice must be the first of data-choices and named in the card's Recommended field."""
+    """Question -> the choice it takes with no answer, for each card that may default (bin/report-ledger default_choice)."""
     out = {}
     for attrs, q, body in DEFAULTABLE.findall(page):
-        if not re.search(r'data-default="allowed"', attrs):
-            continue
-        given = re.search(r'data-choices="([^"]*)"', attrs)
-        rec = re.search(r'<dd data-f="recommend">(.*?)</dd>', body, re.S)
-        if not (given and rec):
-            continue
-        first = html.unescape(given.group(1)).split("|")[0].strip()
-        said = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", rec.group(1)))).strip()
-        if first and said.lower().startswith(first.lower()):
-            out[re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", q))).strip()] = first
+        choice, _ = ledger.default_choice(attrs, q, body)
+        if choice:
+            out[ledger.flat(q)] = choice
     return out
 
 
