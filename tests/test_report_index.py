@@ -113,5 +113,25 @@ class NeedsYou(unittest.TestCase):
         self.assertNotIn("<li>", index.needs_band([row("/a/new/")]))
 
 
+class Defaults(unittest.TestCase):  # R-64
+    CARD = ('<div class="card ask" data-choices="Keep it|Drop it"{mark}><h3>Keep the demo widget?</h3><dl class="brief">'
+            '<dt>Recommended</dt><dd data-f="recommend"><b>{rec}.</b> Costs nothing.</dd></dl></div>')
+
+    def test_only_marked_cards_whose_recommendation_is_first_may_default(self):
+        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Keep it")),
+                         {"Keep the demo widget?": "Keep it"})
+        self.assertEqual(index.defaults(self.CARD.format(mark="", rec="Keep it")), {})
+        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Drop it")), {})
+
+    def test_due_after_three_days_and_not_after_a_reply_or_an_answer(self):
+        os.environ["XDG_STATE_HOME"] = os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()
+        r = dict(row("/a/p/", days=2, asks=("Keep it?",)), cards={"Keep it?": "h"}, defaults={"Keep it?": "Keep it"})
+        self.assertEqual(index.due_defaults([r], NOW), [])
+        old = dict(r, when=NOW - timedelta(days=3, minutes=1))
+        self.assertEqual([(q, c) for _, q, c in index.due_defaults([old], NOW)], [("Keep it?", "Keep it")])
+        done = {index.ledger.card_key("a", "p", "Keep it?"): {"answer": "Drop it", "card": "h"}}
+        self.assertEqual(index.due_defaults([old], NOW, done), [])
+        self.assertIn("No answer by Dec 11: takes <b>Keep it</b>.", index.needs_band([r]))
+
 if __name__ == "__main__":
     unittest.main()

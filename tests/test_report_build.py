@@ -303,5 +303,22 @@ class Thin(unittest.TestCase):
             self.skipTest("no PyYAML in this python")
 
 
+class Default(unittest.TestCase):  # R-64
+    def test_allowed_marks_the_card_and_names_the_default(self):
+        src = copy.deepcopy(SRC)
+        src["sections"][0]["blocks"][1]["decision"]["default"] = "allowed"
+        page = rb.build(src)
+        self.assertIn('<div class="card ask" data-choices="B|A" data-default="allowed">', page)
+        self.assertIn("After 3 days with no answer I take <b>B</b>.", page)
+        self.assertEqual(rc.problems(page), [])
+        self.assertNotIn("data-default", rb.build(copy.deepcopy(SRC)))  # no field: never
+
+    def test_default_must_be_allowed_or_never(self):
+        src = copy.deepcopy(SRC)
+        src["sections"][0]["blocks"][1]["decision"]["default"] = "yes"
+        with self.assertRaises(rb.Bad) as err:
+            rb.build(src)
+        self.assertTrue(str(err.exception).startswith("sections[0].blocks[1].decision.default"))
+
 if __name__ == "__main__":
     unittest.main()

@@ -60,6 +60,11 @@ NEEDS_DECISIONS = {"plan", "done", "report", "bed", "review", "decision"}  # "re
 BACKGROUND_WORDS = 40
 DECISION_WORDS = 10  # a choices card in a decisions section says at least this much, in the card itself
 FIELDS = (("about", "About"), ("now", "Why now"), ("recommend", "Recommended"), ("none", "No answer"), ("undo", "Undo"))
+# Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. A card that
+# allows one and names such a subject in its question or About line is refused; mark it never (or drop the mark).
+NEVER_DEFAULT = re.compile(r"\$\s?\d|\b(money|pay|paid|payment|purchase|buy|subscription|billing|invoice|plan upgrade|"
+                           r"delete|deletion|wipe|erase|public|publicly|dns|firewall|funnel|expose|exposure|legal|court|"
+                           r"attorney|lawyer|lawsuit|contract|tax)\b", re.I)
 EMPTY = re.compile(r"(unknown|tbd|n/?a|none|-+|\?+)\W*\Z", re.I)
 PAIR = re.compile(r"<dt\b[^>]*>(.*?)</dt>\s*<dd\b([^>]*)>(.*?)</dd>", re.S)
 
@@ -268,6 +273,13 @@ def card_problems(page):
         rec = fields.get("recommend", "")
         if rec and not any(c.lower() in rec.lower() for c in choices):
             out.append(f'{name}: "Recommended" must name one of the choices')
+        if re.search(r'data-default="allowed"', card.split(">", 1)[0]):
+            hit = NEVER_DEFAULT.search(f'{question} {fields.get("about", "")}')
+            if hit:
+                out.append(f'{name}: allows a default but is about "{hit.group(0)}"; money, public exposure, deletes '
+                           'and legal steps never default (owner, Dec 20, 2026): remove data-default')
+            if not rec.lower().startswith(choices[0].lower() if choices else "\0"):
+                out.append(f'{name}: allows a default, so "Recommended" must start with the first choice, which it takes')
     return out
 
 

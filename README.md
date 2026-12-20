@@ -76,6 +76,15 @@ A slug with a receipt in state `delivered` whose `delivered_at` is before the st
 
 Homepage bands (owner, Dec 20, 2026, R-64): **Needs you** shows only decision cards (`data-choices`) from the last 14 days; **Only you can do** shows tasks and reading (`.card task`, or `.card ask` without choices) from the same days; **Stale** folds every open item older than 14 days into one line, so nothing leaves the homepage silently. A task closes with `bin/report-ledger decide <repo> <slug> "<title>" done`.
 
+Defaults (owner, Dec 20, 2026, 2:27 PM PT, R-64): a decision card marked `data-default="allowed"` (builder:
+`default: allowed`) takes its recommended choice when the owner has not answered or replied for 3 days after the page
+changed. The recommended choice must be the first of `data-choices`. The homepage shows "No answer by <date>: takes
+<choice>". Once an hour `bin/report-push` opens an issue "Decision defaulted: <repo>/<slug>" in the page's repo, then
+writes a `default` row to the ledger (the card closes); the morning report lists each default so the owner can overrule
+it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
+steps never default: `bin/report-check` refuses a card that allows a default and names such a subject in its question or
+About line. Way back: drop the mark (`default: never`), or set `DEFAULT_DAYS` very high in `bin/report-index`.
+
 Owner decisions, Dec 13, 2026, 11:55 PM PT: an answer closes its card everywhere, and a reply whose session is gone
 opens an issue in the page's repo. `bin/report-ledger` keeps one JSON line per answer on forge
 (`~/.local/state/report-decisions.jsonl`), keyed by page and card question, with a hash of the card's text. An answer closes the card only while the card text
