@@ -83,9 +83,12 @@ changed. The recommended choice must be the first of `data-choices`. The homepag
 `report:delivery-created` tag, and the last check reads the page once under the ledger's lock, so the sha, age, card
 and choice all come from the same bytes; a page without the tag never defaults. Before it opens the issue "Decision
 defaulted: <repo>/<slug>" in the page's repo, it reads the page again: if the page changed, a `void` row opens the
-card again and no issue opens. It writes a `default-notice` row before the create request and a `default-issue` row
-with the link after, so a crash or a lost answer never opens a second issue (a failure before the create request is
-tried again the next hour; a default the owner overruled first gets no issue); the morning report lists each default so the owner can overrule
+card again and no issue opens (a restyle stamp or reply box does not count: it compares the card, its publish time
+and its choice). It writes a `default-notice` row before each create request and a `default-issue` row with the link
+after. A notice with no link (lost answer, crash) makes the next try look for the issue first by a hidden marker, and
+take it only if an App made it, so a crash never opens a second issue. Failures are tried again hourly, at most 3
+create requests; a default the owner overruled first gets no issue. GitHub requests: 3 per defaulted page (4 on a
+retry), at most 5 pages an hour, so at most 20 an hour; about 3 per default in a month; the morning report lists each default so the owner can overrule
 it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
 steps never default: a card that names such a subject anywhere in its text never defaults, and `bin/report-check`
 refuses it when it asks to (the word list is a net, not a proof; the default issue also tells the session not to act on

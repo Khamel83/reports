@@ -171,11 +171,17 @@ def open_issue(r, why=""):
         return ""
 
 
-def open_default_issue(repo, slug, picks, before_create):
-    """An issue in the page's repo for cards the ledger already shows answered by their default (R-64). Three GitHub
-    requests: an App token, the repo's visibility, the issue. A public repo gets the page link only. Returns (url,
-    asked): asked is False when it stopped before the create request (safe to try again), True once before_create()
-    ran and the create was sent. A create whose answer is lost may still have made the issue, so it is not retried."""
+def default_marker(x):
+    """A hidden line in the issue body for one default, so a later run can find an issue it made but lost."""
+    return "<!-- report-default " + hashlib.sha256(f"{x['key']}@{x['at']}".encode()).hexdigest()[:24] + " -->"
+
+
+def open_default_issue(repo, slug, picks, before_create, marker="", since="", find=""):
+    """An issue in the page's repo for cards the ledger already shows answered by their default (R-64). A public repo
+    gets the page link only. Requests: an App token, the repo's visibility, the issue (3). With `since` (an earlier
+    create request got no clear answer) it first lists the repo's issues updated since then (REST list, not search,
+    which lags) and takes one made by an App (a Bot account) whose body has `find`: 4 requests, or 3 when found.
+    Returns (url, asked): asked is False when it stopped before any create request (try again next hour)."""
     repo, slug = line(repo, 64), line(slug, 128)
     if not REPO_NAME.fullmatch(repo):
         return "", False
@@ -187,6 +193,14 @@ def open_default_issue(repo, slug, picks, before_create):
         seen = gh(["api", f"repos/Khamel83/{repo}", "--jq", ".private"], token)
         if seen.returncode != 0 or seen.stdout.strip() not in ("true", "false"):
             return "", False
+        if since and find:
+            found = gh(["api", f"repos/Khamel83/{repo}/issues?state=all&per_page=100&since={since}", "--jq",
+                        f'[.[] | select(.user.type == "Bot" and ((.body // "") | contains("{find}")))][0].html_url // ""'],
+                       token)
+            if found.returncode != 0:
+                return "", False
+            if found.stdout.strip().startswith("https://"):
+                return found.stdout.strip(), True
     except (OSError, subprocess.TimeoutExpired):
         return "", False
     url = f"https://reports.khamel.com/{repo}/{slug}/"
@@ -194,10 +208,10 @@ def open_default_issue(repo, slug, picks, before_create):
               if seen.stdout.strip() == "true" else f"- {len(picks)} card(s); read them on the page.\n")
     body = (f"Omar did not answer these cards on {url} in 3 days. Each card allowed a default, so the decision "
             f"ledger now records its recommended choice (owner decision, Dec 20, 2026, Khamel83/reports R-64):\n\n{listed}\n"
-            f"Before you act, run `bin/report-ledger list {repo} {slug}` on forge (reports repo): a newer answer from "
-            "Omar, or a \"void\" row (the page changed), wins over the default. Do not act on any step that spends money, "
+            f"Before you act, run `bin/report-ledger list {repo} {slug}` on forge (reports repo): a card shown open "
+            "again (Omar answered, or the page changed) wins over the default. Do not act on any step that spends money, "
             "changes public exposure, deletes data or is a legal step: ask Omar instead. Then record the choice in "
-            "CONTEXT.md and close this issue. Omar can overrule on the page or here.")
+            f"CONTEXT.md and close this issue. Omar can overrule on the page or here.\n\n{marker}")
     before_create()
     try:
         made = gh(["issue", "create", "-R", f"Khamel83/{repo}", "--title", f"Decision defaulted: {repo}/{slug}",
@@ -250,7 +264,7 @@ def record_defaults(root, state, now=None):
                     or ledger.is_closed(current, repo, slug, q, snap["cards"][q])
                     or replied_since(repo, slug, snap["when"], state)):
                 return False
-            row.update(card=snap["cards"][q], page=snap["sha"])
+            row.update(card=snap["cards"][q], page=snap["sha"], page_time=snap["when"].isoformat())
             return True
 
         made = ledger.append_if(row, still_due, extra=(os.path.join(root, ledger.CONTENT_COPY),))
@@ -260,19 +274,38 @@ def record_defaults(root, state, now=None):
     return written
 
 
+DEFAULT_ISSUE_TRIES = 3  # create requests a default may cost; then the morning report is its only notice
+
+
+def still_shown(snap, x):
+    """True when the page read now still asks this card, with the same text, publish time and default choice. A
+    restyle stamp or a new reply box changes the bytes but none of these, so it does not void a default."""
+    if not snap or snap["when"].isoformat() != x.get("page_time"):
+        return False
+    q = next((q for q in snap["cards"] if ledger.card_key(x.get("repo"), x.get("slug"), q) == x["key"]), None)
+    return bool(q) and snap["cards"][q] == x.get("card") and snap["defaults"].get(q) == x.get("answer")
+
+
 def notify_defaults(root, state, now):
-    """Open one issue per page for default rows that have no notice row yet. The ledger is the queue: a failure before
-    the create request is retried the next hour. Before it asks, it reads the page again: a default whose page changed
-    since the row was written gets a "void" row (the card opens again) and no issue. Then it writes a "default-notice"
-    row for each default before the create request, and a "default-issue" row with the link after, so a crash or a lost answer
-    never opens a second issue. Accepted gap: the page can still change between that read and the issue; the issue
-    tells the session to check the ledger first. A default the owner overruled gets a notice row with no issue."""
+    """Open one issue per page for default rows that have no "default-issue" row yet. The ledger is the queue:
+    - Before it asks, it reads the page again. A default whose card, publish time or choice changed since the row was
+      written gets a "void" row (the card opens again; append_if, so an owner answer still wins) and no issue.
+    - A "default-notice" row is written before each create request, and a "default-issue" row with the link after.
+      When a notice row has no link row (the answer was lost or the process died), the next try first looks for the
+      issue by its hidden marker, so it never opens a second one. A clean failure is tried again the next hour, at
+      most DEFAULT_ISSUE_TRIES create requests; then a "default-issue" row with no link ends it.
+    - A default the owner overruled, or that was voided, gets a "default-issue" row with no link.
+    Accepted gap: the page can change between this read and the issue; the issue tells the session to check first."""
     rows = ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER)
-    noticed = {(x.get("key"), x.get("default_at")) for x in rows if x.get("source") == "default-notice"}
+    finished = {(x.get("key"), x.get("default_at")) for x in rows if x.get("source") == "default-issue"}
+    tries = {}
+    for x in rows:
+        if x.get("source") == "default-notice":
+            tries[(x.get("key"), x.get("default_at"))] = tries.get((x.get("key"), x.get("default_at")), 0) + 1
     done = ledger.answered(rows)
     pages = {}
     for x in rows:
-        if x.get("source") == "default" and (x.get("key"), x.get("at")) not in noticed:
+        if x.get("source") == "default" and (x.get("key"), x.get("at")) not in finished:
             pages.setdefault((x.get("repo"), x.get("slug")), []).append(x)
     failed = {k: v for k, v in state.get("defaults_failed", {}).items() if tuple(k.split("/", 1)) in pages}
     state["defaults_failed"] = failed
@@ -285,38 +318,50 @@ def notify_defaults(root, state, now):
         def newest(x, current):  # still the newest answer: the owner did not overrule it, nothing voided it
             return (current.get(x["key"]) or {}).get("source") == "default" and current[x["key"]].get("at") == x["at"]
 
+        def finish(xs, issue):
+            for x in xs:
+                ledger.append(dict(repo=repo, slug=slug, key=x["key"], default_at=x["at"], source="default-issue",
+                                   issue=issue))
+
         snap = index.snapshot(page_file(root, repo, slug))
         live = []
         for x in [x for x in items if newest(x, done)]:
-            if snap and snap["sha"] == x.get("page"):
+            if still_shown(snap, x):
                 live.append(x)
             elif ledger.append_if(dict(repo=repo, slug=slug, key=x["key"], question=x.get("question", ""), card="",
                                        answer="", source="void", default_at=x["at"]),
                                   lambda current, x=x: newest(x, current), extra=copy):
                 print(f"default voided for {repo}/{slug}: the page changed before its issue", flush=True)
+        finish([x for x in items if x not in live], "")
+        if not live:
+            failed.pop(f"{repo}/{slug}", None)
+            sent.append((repo, slug, ""))
+            print(f"default issue for {repo}/{slug}: none (overruled or voided)", flush=True)
+            continue
+        spent = max(tries.get((x["key"], x["at"]), 0) for x in live)
+        if spent >= DEFAULT_ISSUE_TRIES:
+            finish(live, "")
+            print(f"default issue for {repo}/{slug}: none after {spent} tries; the morning report lists it", flush=True)
+            continue
+        opened = [x for x in live if tries.get((x["key"], x["at"]))]
+        since = min(x["at"] for x in opened).replace("+00:00", "Z") if opened else ""  # "+" would read as a space
 
-        def mark(issue):
-            for x in items:
-                ledger.append(dict(repo=repo, slug=slug, key=x["key"], default_at=x["at"], source="default-notice",
-                                   issue=issue if x in live else ""))
-
-        if live:
-            issue, asked = open_default_issue(repo, slug, [(x["question"], x["answer"]) for x in live],
-                                              lambda: mark("opening"))
-            if not asked:
-                failed[f"{repo}/{slug}"] = now
-                print(f"default issue for {repo}/{slug} not opened; next try in an hour", flush=True)
-                continue
+        def mark():
             for x in live:
-                ledger.append(dict(repo=repo, slug=slug, key=x["key"], default_at=x["at"], source="default-issue",
-                                   issue=issue or "unknown"))
-        else:
-            issue = ""
-            mark("")
+                ledger.append(dict(repo=repo, slug=slug, key=x["key"], default_at=x["at"], source="default-notice",
+                                   ref=f"try {tries.get((x['key'], x['at']), 0) + 1}"))  # ref: rows of one second stay apart
+
+        issue, _ = open_default_issue(repo, slug, [(x["question"], x["answer"]) for x in live], mark,
+                                      "\n".join(default_marker(x) for x in live),
+                                      since, default_marker(opened[0]) if opened else "")
+        if not issue:
+            failed[f"{repo}/{slug}"] = now
+            print(f"default issue for {repo}/{slug} not opened; next try in an hour", flush=True)
+            continue
+        finish(live, issue)
         failed.pop(f"{repo}/{slug}", None)
         sent.append((repo, slug, issue))
-        print(f"default issue for {repo}/{slug}: {issue or ('unknown: not retried' if live else 'none (overruled or voided)')}",
-              flush=True)
+        print(f"default issue for {repo}/{slug}: {issue}", flush=True)
     return sent
 
 
