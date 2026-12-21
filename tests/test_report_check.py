@@ -58,6 +58,19 @@ class Check(unittest.TestCase):
     def test_recommendation_must_name_a_choice(self):
         bad = GOOD.replace("<b>Keep it.</b> It costs nothing to keep.", "It costs nothing at all.")
         self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(bad))))
+        short_card = (GOOD.replace('data-choices="Keep it|Drop it"', 'data-choices="A|No"')
+                      .replace("<dt>Keep it</dt>", "<dt>A</dt>")
+                      .replace("<dt>Drop it</dt>", "<dt>No</dt>"))
+        for rec in ("a later review", "Do not wait"):
+            embedded = short_card.replace("<b>Keep it.</b> It costs nothing to keep.", rec)
+            self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(embedded))), rec)
+        go_card = (GOOD.replace('data-choices="Keep it|Drop it"', 'data-choices="Go|Stop"')
+                   .replace("<dt>Keep it</dt>", "<dt>Go</dt>")
+                   .replace("<dt>Drop it</dt>", "<dt>Stop</dt>")
+                   .replace("<b>Keep it.</b> It costs nothing to keep.", "Going ahead now."))
+        self.assertIn('"Recommended" must name one of the choices', "\n".join(rc.problems(page(go_card))))
+        end_match = short_card.replace("<b>Keep it.</b> It costs nothing to keep.", "I recommend A")
+        self.assertEqual(rc.problems(page(end_match)), [])
 
     def test_more_cards_than_answer_controls(self):
         self.assertTrue(any("at most 12" in p for p in rc.problems(page(GOOD * 13))))
