@@ -71,6 +71,12 @@ def words(fragment):
     return re.sub(r"\s+", " ", box.text_of(fragment)).strip()
 
 
+def names_choice(choice, text):
+    """True when `text` names `choice` as a whole label (case-sensitive for 1-2 char labels like 'A')."""
+    flags = 0 if len(choice) <= 2 else re.I
+    return bool(re.search(rf"(?<!\w){re.escape(choice)}(?!\w)", text, flags))
+
+
 def cards(page):
     """(question, choices, card html) for each decision card, in page order."""
     page = box.OLD_ASK.sub("", page)
@@ -269,7 +275,7 @@ def card_problems(page):
         if extra:
             out.append(f"{name}: result for {extra[0]!r}, which is not one of data-choices (labels must match exactly)")
         rec = fields.get("recommend", "")
-        if rec and not any(c.lower() in rec.lower() for c in choices):
+        if rec and not any(names_choice(c, rec) for c in choices):
             out.append(f'{name}: "Recommended" must name one of the choices')
         attrs = card.split(">", 1)[0]
         if 'data-default="allowed"' in attrs:  # owner, Dec 20, 2026 (R-64)
