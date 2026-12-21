@@ -109,7 +109,7 @@ def collect(root, date, skipped=None):
             lede = re.search(r'<p class="lede">(.*?)</p>', page, re.S)
             status = meta(page, "bed:status")
             found = ledger.cards(page)
-            asks = [q for q, card in found if not ledger.is_closed(done, repo, slug, q, card)]  # answered cards leave
+            asks = [q for q, card in found if not ledger.is_closed(done, repo, slug, q, card, ledger.created(page))]  # answered cards leave
             answered_here = len(found) - len(asks)
             stats = [(text(b), text(label)) for b, label in
                      re.findall(r'<div class="stat"><b>(.*?)</b>(.*?)</div>', page, re.S)]

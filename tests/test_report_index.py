@@ -114,14 +114,14 @@ class NeedsYou(unittest.TestCase):
 
 
 class Defaults(unittest.TestCase):  # R-64
-    CARD = ('<div class="card ask" data-choices="Keep it|Drop it"{mark}><h3>Keep the demo widget?</h3><dl class="brief">'
-            '<dt>Recommended</dt><dd data-f="recommend"><b>{rec}.</b> Costs nothing.</dd></dl></div>')
+    CARD = ('<div class="card ask" data-choices="Keep it|Pause it"{mark}><h3>Keep the demo widget?</h3><dl class="brief">'
+            '<dt>Recommended</dt><dd data-f="recommend"><b>{rec}.</b> It helps.</dd></dl></div>')
 
     def test_only_marked_cards_whose_recommendation_is_first_may_default(self):
         self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Keep it")),
                          {"Keep the demo widget?": "Keep it"})
         self.assertEqual(index.defaults(self.CARD.format(mark="", rec="Keep it")), {})
-        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Drop it")), {})
+        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Pause it")), {})
 
     def test_due_after_three_days_and_not_after_a_reply_or_an_answer(self):
         os.environ["XDG_STATE_HOME"] = os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()
@@ -134,9 +134,9 @@ class Defaults(unittest.TestCase):  # R-64
         self.assertIn("No answer by Dec 11: takes <b>Keep it</b>.", index.needs_band([r]))
 
     def test_a_prefix_or_a_never_subject_does_not_default(self):
-        prefix = self.CARD.replace('data-choices="Keep it|Drop it"', 'data-choices="Keep|Keep it"')
+        prefix = self.CARD.replace('data-choices="Keep it|Pause it"', 'data-choices="Keep|Keep it"')
         self.assertEqual(index.defaults(prefix.format(mark=' data-default="allowed"', rec="Keep it")), {})
-        spend = self.CARD.replace("Costs nothing.", "Spend $40 a month.")
+        spend = self.CARD.replace("It helps.", "Spend $40 a month.")
         self.assertEqual(index.defaults(spend.format(mark=' data-default="allowed"', rec="Keep it")), {})
 
 if __name__ == "__main__":

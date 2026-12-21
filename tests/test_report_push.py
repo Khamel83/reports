@@ -246,8 +246,8 @@ class ReportPush(unittest.TestCase):
         os.makedirs(os.path.join(content, "demo", slug), exist_ok=True)
         with open(os.path.join(content, "demo", slug, "index.html"), "w") as f:
             f.write(f'<title>{slug}</title><meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">{body}'
-                    '<div class="card ask" data-choices="Keep it|Drop it" data-default="allowed"><h3>Keep the demo widget?</h3>'
-                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> Costs nothing.</dd></dl></div>')
+                    '<div class="card ask" data-choices="Keep it|Pause it" data-default="allowed"><h3>Keep the demo widget?</h3>'
+                    '<dl class="brief"><dt>Recommended</dt><dd data-f="recommend"><b>Keep it.</b> It helps.</dd></dl></div>')
 
     def sources(self):
         return [(r["source"], r.get("answer") or r.get("issue")) for r in self.push.ledger.read(self.push.ledger.LEDGER)]
@@ -300,6 +300,38 @@ class ReportPush(unittest.TestCase):
         finally:
             self.push.index.collect = real
         self.assertEqual(self.sources(), [])
+
+    def test_a_republish_after_the_default_opens_the_card_again(self):  # reviewer, PR 117
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
+        self.assertEqual(len(self.push.record_defaults(content, {})), 1)
+        L, page = self.push.ledger, os.path.join(content, "demo", "p", "index.html")
+        old = open(page).read()
+        card = dict(L.cards(old))["Keep the demo widget?"]
+        done = L.answered(L.read(L.LEDGER))
+        self.assertTrue(L.is_closed(done, "demo", "p", "Keep the demo widget?", card, L.created(old)))
+        new = old.replace("2026-01-01T00:00:00+00:00", self.push.index.datetime.now(
+            self.push.index.timezone.utc).isoformat(timespec="seconds"))  # the same card, published again (any way)
+        with open(page, "w") as f:
+            f.write(new)
+        self.assertFalse(L.is_closed(done, "demo", "p", "Keep the demo widget?", card, L.created(new)))
+        self.assertEqual(self.push.record_defaults(content, {}), [])  # its 3 days start again
+
+    def test_no_default_while_the_inbox_cannot_be_read(self):  # reviewer, PR 117
+        self.due_page()
+
+        def down(base, path):
+            raise OSError("inbox down")
+        self.push.replies.get = down
+        for n in range(720):
+            try:
+                self.push.step("x", self.state, n * 5)
+            except OSError:
+                pass
+        self.assertEqual(self.sources(), [])
+        self.push.replies.get = self.inbox.get
+        self.push.step("x", self.state, 3600)
+        self.assertEqual(self.sources(), [("default", "Keep it")])
 
     def test_a_page_without_a_publish_time_never_defaults(self):
         content = os.environ["REPORTS_CONTENT_DIR"]

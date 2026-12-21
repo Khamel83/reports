@@ -264,7 +264,10 @@ class Check(unittest.TestCase):
 
 
 class Default(unittest.TestCase):  # R-64
-    ALLOWED = GOOD.replace('data-choices="Keep it|Drop it">', 'data-choices="Keep it|Drop it" data-default="allowed">')
+    ALLOWED = (GOOD.replace('data-choices="Keep it|Drop it">', 'data-choices="Keep it|Pause it" data-default="allowed">')
+               .replace("<dt>Drop it</dt>", "<dt>Pause it</dt>").replace("It costs nothing to keep.", "It helps the test.")
+               .replace("The widget leaves the page.", "The widget hides for now.")
+               .replace("Add it back in one edit.", "Show it again in one edit."))
 
     def test_an_allowed_default_passes(self):
         self.assertEqual(rc.problems(page(self.ALLOWED)), [])
@@ -272,18 +275,23 @@ class Default(unittest.TestCase):  # R-64
     def test_never_subjects_and_a_recommendation_that_is_not_first_are_refused(self):
         bad = self.ALLOWED.replace("The demo widget on the test page.", "Delete the demo widget data.")
         self.assertIn('names "Delete"', "\n".join(rc.problems(page(bad))))
-        second = self.ALLOWED.replace("<b>Keep it.</b> It costs nothing to keep.", "<b>Drop it.</b> Less to keep.")
+        second = self.ALLOWED.replace("<b>Keep it.</b> It helps the test.", "<b>Pause it.</b> Less to keep.")
         self.assertIn("exactly", "\n".join(rc.problems(page(second))))
 
     def test_the_recommendation_must_be_exactly_the_first_choice(self):  # reviewer, PR 109: "A|Approve"
-        card = (self.ALLOWED.replace('data-choices="Keep it|Drop it"', 'data-choices="Keep|Keep it"')
-                .replace("<dt>Drop it</dt>", "<dt>Keep</dt>").replace("Keep the demo widget on the test page?</h3>",
+        card = (self.ALLOWED.replace('data-choices="Keep it|Pause it"', 'data-choices="Keep|Keep it"')
+                .replace("<dt>Pause it</dt>", "<dt>Keep</dt>").replace("Keep the demo widget on the test page?</h3>",
                 "Keep the demo widget on the test page?</h3>"))
         self.assertIn("exactly", "\n".join(rc.problems(page(card))))
 
     def test_a_delete_named_anywhere_in_the_card_blocks_the_default(self):
-        bad = self.ALLOWED.replace("The widget leaves the page.", "Remove old backups of the widget.")
+        bad = self.ALLOWED.replace("The widget hides for now.", "Remove old backups of the widget.")
         self.assertIn('names "Remove"', "\n".join(rc.problems(page(bad))))
+
+    def test_publish_and_donate_block_the_default(self):  # reviewer, PR 117
+        for words in ("Publish the website today.", "Donate the widget to a charity."):
+            bad = self.ALLOWED.replace("The widget hides for now.", words)
+            self.assertIn("never default", "\n".join(rc.problems(page(bad))))
 
 if __name__ == "__main__":
     unittest.main()

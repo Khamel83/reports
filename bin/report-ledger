@@ -8,7 +8,8 @@ issue in the page's repo.
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
   {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost", "ref"?, "issue"?}
 "default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
-choice. bin/report-push writes the row from one read of the page (its sha in `page`); the homepage and the morning
+choice. bin/report-push writes the row from one read of the page (its sha in `page`, its publish tag in `page_time`;
+the default closes the card only while the page keeps that tag, see is_closed); the homepage and the morning
 report show it, so the owner can overrule it with a newer answer.
 `key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
 characters (the reply box sends at most 200), hashed with the page. `card` is card_hash() of the whole card's text
@@ -60,14 +61,28 @@ def card_hash(question, body):
     return hashlib.sha256(f"{flat(question)}\n{flat(REPLY_BOX.sub(' ', body))}".encode()).hexdigest()[:16]
 
 
-# Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. Fail closed: a card
+# Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. Fail closed: the
+# list is wide on purpose (a card that only mentions "cost" or "send" does not default; it waits for the owner); a card
 # that names any of these anywhere in its text (question, About, choices, results, Recommended) never defaults, and
 # bin/report-check refuses it when it asks to. The list is a net, not a proof.
 NEVER_DEFAULT = re.compile(
-    r"\$\s?\d|\b(money|pay|paid|payment|purchase|buy|bought|spend|spending|subscription|subscribe|billing|invoice|"
-    r"charge|price|pricing|upgrade|account|sign[ -]?up|credit|refund|delete|deletion|remove|removal|prune|purge|wipe|"
-    r"erase|destroy|overwrite|truncate|forget|rm|public|publicly|dns|firewall|funnel|expose|exposure|port|tunnel|"
-    r"access policy|legal|court|attorney|lawyer|lawsuit|contract|tax|filing|custody)\b", re.I)
+    r"[$€£]\s?\d|\b\d+\s?(usd|dollars?|eur|euros?)\b|\b("
+    # money
+    r"money|pay|paid|payment|payments|purchase|purchases|buy|bought|spend|spending|spent|subscription|subscriptions|"
+    r"subscribe|billing|bill|bills|invoice|charge|charged|charges|price|prices|pricing|cost|costs|fee|fees|upgrade|"
+    r"account|accounts|sign[ -]?up|credit|refund|donate|donation|donations|gift|"
+    r"transfer|wire|invest|investment|sell|sale|sales|loan|budget|premium|trial|renew|renewal|license|licence|"
+    # public exposure
+    r"public|publicly|publish|publishing|published|release|launch|share|sharing|shared|post|posting|announce|"
+    r"announcement|send|email|e-mail|tweet|social|website|domain|dns|firewall|funnel|expose|exposure|exposed|port|"
+    r"ports|tunnel|access|permission|permissions|invite|invitation|credential|credentials|secret|secrets|password|"
+    r"passwords|token|tokens|login|oauth|"
+    # deletes
+    r"delete|deletes|deleted|deletion|remove|removes|removed|removal|prune|purge|wipe|erase|destroy|overwrite|"
+    r"truncate|forget|rm|drop|discard|archive|retire|revoke|cancel|cancellation|unsubscribe|reset|"
+    # legal
+    r"legal|law|court|attorney|lawyer|lawsuit|contract|contracts|agreement|consent|sign|signature|tax|taxes|"
+    r"filing|custody|divorce|settlement|compliance|liability|insurance)\b", re.I)
 RECOMMEND = re.compile(r'<dd data-f="recommend">(.*?)</dd>', re.S)
 
 
@@ -99,10 +114,23 @@ def cards(page):
     return [(" ".join(html.unescape(re.sub(r"<[^>]+>", "", q)).split()), card_hash(q, body)) for q, body in CARD.findall(page)]
 
 
-def is_closed(done, repo, slug, question, card):
-    """True when the newest answer to this question was given to this same card text."""
+CREATED = re.compile(r'<meta name="report:delivery-created" content="([^"]*)"')
+
+
+def created(page):
+    """The page's publish time tag (bin/report writes it on each publish of changed source), or ""."""
+    found = CREATED.search(page or "")
+    return found.group(1) if found else ""
+
+
+def is_closed(done, repo, slug, question, card, page_time=""):
+    """True when the newest answer to this question was given to this same card text. A default (R-64) closes the
+    card only on the page version it was taken on (`page_time`, the publish tag): any republish of the page, by the
+    publisher, a git fast-forward or a reset, opens the card again and starts its 3 days again."""
     row = done.get(card_key(repo, slug, question))
-    return bool(row and card and row.get("card") == card)
+    if not (row and card and row.get("card") == card):
+        return False
+    return row.get("source") != "default" or bool(page_time) and row.get("page_time") == page_time
 
 
 def page_cards(repo, slug, content=None):
@@ -202,8 +230,9 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "list":
         repo, slug = argv[1], argv[2]
         done = answered(read(LEDGER, pathlib.Path(content_dir(), CONTENT_COPY)))
-        for q, card in questions(content_dir(), repo, slug):
-            row = done.get(card_key(repo, slug, q)) if is_closed(done, repo, slug, q, card) else None
+        page = pathlib.Path(content_dir(), repo, slug, "index.html").read_text(encoding="utf-8")
+        for q, card in cards(page):
+            row = done.get(card_key(repo, slug, q)) if is_closed(done, repo, slug, q, card, created(page)) else None
             print(f"{'ANSWERED' if row else 'open    '}  {q}" + (f"  ->  {row['answer']} ({row['source']})" if row else ""))
         return 0
     if len(argv) == 5 and argv[0] == "decide":

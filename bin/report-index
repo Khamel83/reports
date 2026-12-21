@@ -114,7 +114,7 @@ def collect(root):
                 q = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", q))).strip()
                 if q:  # a choice card is a decision; anything else is a task or reading for the owner (R-64)
                     (asks if cls == "ask" and "data-choices=" in attrs else tasks).append(q)
-            rows.append(dict(asks=asks, tasks=tasks, briefs=briefs(page), cards=dict(ledger.cards(page)), defaults=defaults(page),
+            rows.append(dict(asks=asks, tasks=tasks, briefs=briefs(page), cards=dict(ledger.cards(page)), defaults=defaults(page), created=ledger.created(page),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -214,14 +214,15 @@ def snapshot(path):
         page = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError):
         return None
-    created = re.search(r'<meta name="report:delivery-created" content="([^"]*)"', page)
+    tag = ledger.created(page)
     try:
-        when = datetime.fromisoformat(html.unescape(created.group(1))).astimezone(PT) if created else None
+        when = datetime.fromisoformat(html.unescape(tag)).astimezone(PT) if tag else None
     except ValueError:
         when = None
     if not when:
         return None
-    return dict(sha=hashlib.sha256(raw).hexdigest(), when=when, defaults=defaults(page), cards=dict(ledger.cards(page)))
+    return dict(sha=hashlib.sha256(raw).hexdigest(), when=when, created=tag, defaults=defaults(page),
+                cards=dict(ledger.cards(page)))
 
 
 def default_at(r):
@@ -259,7 +260,7 @@ def open_items(rows, now=None, done=None):
         if last and last >= r["when"]:
             continue
         shown = r.get("cards", {})
-        is_open = lambda q: not ledger.is_closed(done, repo, slug, q, shown.get(q))
+        is_open = lambda q: not ledger.is_closed(done, repo, slug, q, shown.get(q), r.get("created", ""))
         open_asks = [a for a in r["asks"] if is_open(a)]
         open_tasks = [t for t in r.get("tasks", []) if is_open(t)]
         if not (open_asks or open_tasks):

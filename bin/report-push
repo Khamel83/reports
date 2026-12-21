@@ -209,10 +209,10 @@ def record_defaults(root, state, now=None):
             snap = index.snapshot(page_file(root, repo, slug))
             if (not snap or snap["defaults"].get(q) != choice or not snap["cards"].get(q)
                     or now < snap["when"] + index.timedelta(days=index.DEFAULT_DAYS)
-                    or ledger.is_closed(current, repo, slug, q, snap["cards"][q])
+                    or ledger.is_closed(current, repo, slug, q, snap["cards"][q], snap["created"])
                     or replied_since(repo, slug, snap["when"], state)):
                 return False
-            row.update(card=snap["cards"][q], page=snap["sha"])
+            row.update(card=snap["cards"][q], page=snap["sha"], page_time=snap["created"])
             return True
 
         made = ledger.append_if(row, still_due, extra=(os.path.join(root, ledger.CONTENT_COPY),))
@@ -337,8 +337,9 @@ def step(base, state, now):
         settle_lost(state, now)
     except Exception as err:  # noqa: BLE001  the queue stays; next poll tries again
         print(f"lost-reply step failed ({type(err).__name__}: {err})", flush=True)
-    try:
-        take_defaults(state, now)
+    try:  # only right after a full inbox read: an owner reply that has not arrived yet must never lose to a default
+        if not failed:
+            take_defaults(state, now)
     except Exception as err:  # noqa: BLE001  defaults never stop replies; the next hour tries again
         print(f"defaults step failed ({type(err).__name__}: {err})", flush=True)
     if failed:
