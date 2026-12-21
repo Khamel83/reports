@@ -68,7 +68,7 @@ def card_hash(question, body):
 NEVER_DEFAULT = re.compile(
     r"[$€£]\s?\d|\b\d+\s?(usd|dollars?|eur|euros?)\b|\b("
     # money
-    r"money|pay|paid|payment|payments|purchase|purchases|buy|bought|spend|spending|spent|subscription|subscriptions|"
+    r"money|pay|pays|paying|paid|payment|payments|purchase|purchases|buy|bought|spend|spending|spent|subscription|subscriptions|"
     r"subscribe|billing|bill|bills|invoice|charge|charged|charges|price|prices|pricing|cost|costs|fee|fees|upgrade|"
     r"account|accounts|sign[ -]?up|credit|refund|donate|donation|donations|gift|"
     r"transfer|wire|invest|investment|sell|sale|sales|loan|budget|premium|trial|renew|renewal|license|licence|"
@@ -78,7 +78,7 @@ NEVER_DEFAULT = re.compile(
     r"ports|tunnel|access|permission|permissions|invite|invitation|credential|credentials|secret|secrets|password|"
     r"passwords|token|tokens|login|oauth|"
     # deletes
-    r"delete|deletes|deleted|deletion|remove|removes|removed|removal|prune|purge|wipe|erase|destroy|overwrite|"
+    r"delete|deletes|deleted|deleting|deletion|remove|removes|removed|removing|removal|prune|purge|wipe|erase|destroy|overwrite|"
     r"truncate|forget|rm|drop|discard|archive|retire|revoke|cancel|cancellation|unsubscribe|reset|"
     # legal
     r"legal|law|court|attorney|lawyer|lawsuit|contract|contracts|agreement|consent|sign|signature|tax|taxes|"

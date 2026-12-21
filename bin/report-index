@@ -286,7 +286,8 @@ def default_text(r):
     if not picks:
         return ""
     when = default_at(r).strftime("%b %-d")
-    return "".join(f'<p><small>No answer by {when}: takes <b>{html.escape(c)}</b>.</small></p>' for _, c in picks[:3])
+    return "".join(f'<p><small>{html.escape(q)}: No answer by {when}: takes <b>{html.escape(c)}</b>.</small></p>'
+                   for q, c in picks)
 
 
 def needs_band(needs):

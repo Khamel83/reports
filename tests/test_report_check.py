@@ -293,5 +293,11 @@ class Default(unittest.TestCase):  # R-64
             bad = self.ALLOWED.replace("The widget hides for now.", words)
             self.assertIn("never default", "\n".join(rc.problems(page(bad))))
 
+    def test_inflected_prohibited_actions_are_refused(self):
+        for words in ("Deleting old backups.", "Paying the vendor.", "Removing old backups."):
+            with self.subTest(words=words):
+                bad = self.ALLOWED.replace("The widget hides for now.", words)
+                self.assertIn("never default", "\n".join(rc.problems(page(bad))))
+
 if __name__ == "__main__":
     unittest.main()
