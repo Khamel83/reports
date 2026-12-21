@@ -6,12 +6,10 @@ page or in chat closes the card on the homepage and in the morning report; a rep
 issue in the page's repo.
 
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
-  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"default-notice"|"default-issue"|"void"|"lost", "ref"?, "issue"?}
+  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost", "ref"?, "issue"?}
 "default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
-choice. bin/report-push writes the row from one read of the page (its sha in `page`), then a "default-notice" row
-before it asks GitHub for the issue (so a lost answer never opens a second issue), then a "default-issue" row
-with the link. A
-default whose page changed before its issue opened gets a "void" row instead, and the card opens again.
+choice. bin/report-push writes the row from one read of the page (its sha in `page`); the homepage and the morning
+report show it, so the owner can overrule it with a newer answer.
 `key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
 characters (the reply box sends at most 200), hashed with the page. `card` is card_hash() of the whole card's text
 when the answer came. A card is closed only when the newest "reply", "chat" or "default" row has its key and its card text:
@@ -64,8 +62,7 @@ def card_hash(question, body):
 
 # Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. Fail closed: a card
 # that names any of these anywhere in its text (question, About, choices, results, Recommended) never defaults, and
-# bin/report-check refuses it when it asks to. The list is a net, not a proof: the default issue also tells the acting
-# session not to act on such a step without the owner.
+# bin/report-check refuses it when it asks to. The list is a net, not a proof.
 NEVER_DEFAULT = re.compile(
     r"\$\s?\d|\b(money|pay|paid|payment|purchase|buy|bought|spend|spending|subscription|subscribe|billing|invoice|"
     r"charge|price|pricing|upgrade|account|sign[ -]?up|credit|refund|delete|deletion|remove|removal|prune|purge|wipe|"
@@ -140,11 +137,10 @@ def read(*paths):
 
 
 def answered(rows):
-    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64).
-    A "void" row cancels a default whose page changed before its issue opened: its empty card hash opens the card again."""
+    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64)."""
     out = {}
     for row in rows:
-        if row.get("source") in ("reply", "chat", "default", "void"):
+        if row.get("source") in ("reply", "chat", "default"):
             out[row["key"]] = row
     return out
 

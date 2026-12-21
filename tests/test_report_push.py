@@ -3,8 +3,6 @@ import importlib.util
 import json
 import os
 import pathlib
-import re
-import shutil
 import tempfile
 import unittest
 
@@ -54,14 +52,11 @@ class ReportPush(unittest.TestCase):
             f.write(f'#!/bin/sh\n[ "$3" = gone ] && {{ echo "failed: $4" >&2; exit 1; }}\nprintf "%s|%s\\n" "$3" "$4" >> {self.log}\n')
         os.chmod(herdr, 0o755)
         self.gh_log = os.path.join(self.dir, "gh.log")  # every fake GitHub request, one line each
-        self.fixture = os.path.join(self.dir, "issues.json")  # what the issue list request returns
-        self.create = getattr(self, "create", "echo https://github.com/Khamel83/x/issues/9")
         for name, body in (("token", 'echo "token $*" >> {log}; echo tok'),
-                           ("gh", 'echo "gh $*" >> {log}; case "$1$2" in api*issues\\?*) cat {fix} 2>/dev/null | jq -r "$4" || echo;; '
-                                  'api*) echo true;; issue*) {create};; esac')):
+                           ("gh", 'echo "gh $*" >> {log}; case "$1" in api) echo true;; issue) echo https://github.com/Khamel83/x/issues/9;; esac')):
             path = os.path.join(self.dir, name)
             with open(path, "w") as f:
-                f.write("#!/bin/sh\n" + body.format(log=self.gh_log, fix=self.fixture, create=self.create) + "\n")
+                f.write("#!/bin/sh\n" + body.format(log=self.gh_log) + "\n")
             os.chmod(path, 0o755)
         os.environ["GITHUB_APP_TOKEN_BIN"] = os.path.join(self.dir, "token")
         os.environ["GH_BIN"] = os.path.join(self.dir, "gh")
@@ -257,27 +252,12 @@ class ReportPush(unittest.TestCase):
     def sources(self):
         return [(r["source"], r.get("answer") or r.get("issue")) for r in self.push.ledger.read(self.push.ledger.LEDGER)]
 
-    def test_a_due_default_is_recorded_then_one_issue_opens_and_costs_3_requests_an_hour(self):  # R-64
+    def test_a_due_default_is_recorded_once_and_costs_no_github_request(self):  # R-64
         self.due_page()
-        for n in range(720):  # one hour at the 5 s poll
+        for n in range(1440):  # two hours at the 5 s poll
             self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 3)  # App token, visibility, issue
-        self.assertEqual(self.sources(), [("default", "Keep it"), ("default-notice", None),
-                                          ("default-issue", "https://github.com/Khamel83/x/issues/9")])
-        for n in range(720, 1440):  # the next hour: the card is closed and noticed, nothing more
-            self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 3)
-
-    def test_a_failed_issue_keeps_the_default_and_retries_hourly_from_the_ledger(self):
-        self.due_page()
-        with open(os.environ["GH_BIN"], "w") as f:
-            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
-        for n in range(720):
-            self.push.step("x", self.state, n * 5)
-        self.assertEqual(len(self.gh_calls()), 2)  # token, then the failed visibility read; no issue
-        self.assertEqual(self.sources(), [("default", "Keep it")])  # recorded; the issue is still owed
-        self.push.step("x", self.state, 3600)
-        self.assertEqual(len(self.gh_calls()), 4)  # tried again the next hour, not sooner
+        self.assertEqual(self.gh_calls(), [])
+        self.assertEqual(self.sources(), [("default", "Keep it")])
 
     def test_an_owner_answer_wins_before_and_after_the_default(self):  # reviewer, PRs 109 and 111
         self.due_page()
@@ -290,10 +270,10 @@ class ReportPush(unittest.TestCase):
         self.due_page("q")
         self.assertEqual(len(self.push.record_defaults(content, {})), 1)
         L.append(dict(repo="demo", slug="q", key=L.card_key("demo", "q", "Keep the demo widget?"), card=card,
-                      answer="Drop it", source="chat"))  # the owner answers after the default, before its issue
-        self.push.notify_defaults(content, {}, 0)
-        self.assertEqual(self.gh_calls(), [])  # nothing to act on: no issue
-        self.assertEqual(self.sources()[-1], ("default-issue", ""))
+                      answer="Drop it", source="chat"))  # the owner overrules after the default
+        done = L.answered(L.read(L.LEDGER))
+        self.assertEqual(done[L.card_key("demo", "q", "Keep the demo widget?")]["answer"], "Drop it")
+        self.assertEqual(self.push.record_defaults(content, {}), [])  # no second default
 
     def test_a_reply_stops_the_default(self):
         content = os.environ["REPORTS_CONTENT_DIR"]
@@ -330,114 +310,6 @@ class ReportPush(unittest.TestCase):
             f.write(text)
         os.utime(page, (0, 0))  # an old file time alone is not enough
         self.assertEqual(self.push.record_defaults(content, {}), [])
-
-    def test_a_page_changed_after_the_default_voids_it_and_opens_no_issue(self):  # reviewer, PR 113
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        self.due_page()
-        self.assertEqual(len(self.push.record_defaults(content, {})), 1)
-        page = os.path.join(content, "demo", "p", "index.html")
-        text = open(page).read().replace("2026-01-01T00:00:00", "2026-01-02T00:00:00")  # republished, same card
-        with open(page, "w") as f:
-            f.write(text)
-        self.push.notify_defaults(content, {}, 0)
-        self.assertEqual(self.gh_calls(), [])
-        self.assertEqual([s for s, _ in self.sources()], ["default", "void", "default-issue"])
-        L = self.push.ledger
-        card = dict(L.cards(text))["Keep the demo widget?"]
-        self.assertFalse(L.is_closed(L.answered(L.read(L.LEDGER)), "demo", "p", "Keep the demo widget?", card))
-        self.push.notify_defaults(content, {}, 3600)  # nothing owed any more
-        self.assertEqual(self.gh_calls(), [])
-
-    def test_a_restyle_stamp_does_not_void_a_default(self):
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        self.due_page()
-        self.push.record_defaults(content, {})
-        self.due_page(body='<link rel="stylesheet" href="/_/tokens.css?v=2">')  # new bytes, same card and time
-        self.push.notify_defaults(content, {}, 0)
-        self.assertEqual(self.sources()[-1], ("default-issue", "https://github.com/Khamel83/x/issues/9"))
-
-    def bot_issue(self, author_type, marker):
-        with open(self.fixture, "w") as f:
-            json.dump([{"user": {"type": author_type}, "body": f"text\n{marker}",
-                        "html_url": "https://github.com/Khamel83/demo/issues/7"}], f)
-
-    def lose_first_create(self):
-        """Hour one: the create request is sent, and its answer is lost (exit 1). Returns the default row."""
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        self.due_page()
-        row = self.push.record_defaults(content, {})[0]
-        self.set_create("exit 1")
-        self.push.notify_defaults(content, {}, 0)
-        self.assertEqual(len(self.gh_calls()), 3)
-        self.assertEqual([s for s, _ in self.sources()], ["default", "default-notice"])
-        self.set_create("echo https://github.com/Khamel83/x/issues/9")
-        return row
-
-    def set_create(self, command):
-        text = open(os.environ["GH_BIN"]).read()
-        text = re.sub(r"issue\*\) [^;]*;;", f"issue*) {command};;", text)
-        with open(os.environ["GH_BIN"], "w") as f:
-            f.write(text)
-
-    @unittest.skipUnless(shutil.which("jq"), "needs jq")
-    def test_a_lost_create_answer_finds_the_issue_and_never_opens_a_second(self):  # reviewer, PR 113
-        row = self.lose_first_create()
-        self.bot_issue("Bot", self.push.default_marker(row))  # GitHub made it after all
-        self.push.notify_defaults(os.environ["REPORTS_CONTENT_DIR"], {}, 3600)
-        self.assertEqual(sum("issue create" in c for c in self.gh_calls()), 1)
-        self.assertIn("issues?state=all&per_page=100&since=", self.gh_calls()[-1])
-        self.assertNotIn("+", self.gh_calls()[-1].split("since=")[1].split()[0])
-        self.assertEqual(self.sources()[-1], ("default-issue", "https://github.com/Khamel83/demo/issues/7"))
-
-    @unittest.skipUnless(shutil.which("jq"), "needs jq")
-    def test_a_marker_issue_by_a_person_is_ignored_and_a_clean_failure_is_retried(self):
-        row = self.lose_first_create()
-        self.bot_issue("User", self.push.default_marker(row))  # anyone can open an issue in a public repo
-        self.push.notify_defaults(os.environ["REPORTS_CONTENT_DIR"], {}, 3600)
-        self.assertEqual(sum("issue create" in c for c in self.gh_calls()), 2)  # not found: created again
-        self.assertEqual(self.sources()[-1], ("default-issue", "https://github.com/Khamel83/x/issues/9"))
-
-    @unittest.skipUnless(shutil.which("jq"), "needs jq")
-    def test_create_requests_stop_after_three_tries(self):
-        self.lose_first_create()
-        self.set_create("exit 1")
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        for hour in range(1, 6):
-            self.push.notify_defaults(content, {}, hour * 3600)
-        self.assertEqual(sum("issue create" in c for c in self.gh_calls()), 3)
-        self.assertEqual(self.sources()[-1], ("default-issue", ""))
-
-    @unittest.skipUnless(shutil.which("jq"), "needs jq")
-    def test_a_crash_after_the_create_request_looks_before_it_creates_again(self):
-        content = os.environ["REPORTS_CONTENT_DIR"]
-        self.due_page()
-        row = self.push.record_defaults(content, {})[0]
-        real = self.push.gh
-
-        def crash(args, token):
-            if args[:2] == ["issue", "create"]:
-                raise KeyboardInterrupt  # the process dies with the request sent and no answer read
-            return real(args, token)
-        self.push.gh = crash
-        try:
-            with self.assertRaises(KeyboardInterrupt):
-                self.push.notify_defaults(content, {}, 0)
-        finally:
-            self.push.gh = real
-        self.bot_issue("Bot", self.push.default_marker(row))
-        self.push.notify_defaults(content, {}, 3600)
-        self.assertEqual(sum("issue create" in c for c in self.gh_calls()), 0)  # the notice row came first
-        self.assertEqual(self.sources()[-1], ("default-issue", "https://github.com/Khamel83/demo/issues/7"))
-
-    def test_failed_pages_go_to_the_back_so_others_get_a_turn(self):
-        for n in range(7):
-            self.due_page(f"p{n}")
-        with open(os.environ["GH_BIN"], "w") as f:  # every issue fails
-            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\nexit 1\n")
-        self.push.take_defaults(self.state, 0)
-        self.assertEqual(len(self.state["defaults_failed"]), 5)
-        self.push.take_defaults(self.state, 3600)
-        self.assertTrue({"demo/p5", "demo/p6"} <= set(self.state["defaults_failed"]))
 
 
 if __name__ == "__main__":
