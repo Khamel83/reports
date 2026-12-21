@@ -79,9 +79,12 @@ Homepage bands (owner, Dec 20, 2026, R-64): **Needs you** shows only decision ca
 Defaults (owner, Dec 20, 2026, 2:27 PM PT, R-64): a decision card marked `data-default="allowed"` (builder:
 `default: allowed`) takes its recommended choice when the owner has not answered or replied for 3 days after the page
 changed. The recommended choice must be the first of `data-choices`. The homepage shows "No answer by <date>: takes
-<choice>". Once an hour `bin/report-push` writes a `default` row to the ledger (the card closes), checking under the ledger's lock
-that no answer came and that the page file is the one it scanned; then it opens an issue "Decision defaulted:
-<repo>/<slug>" in the page's repo and writes a `default-notice` row (the ledger is the queue, so a failed issue is
+<choice>". Once an hour `bin/report-push` writes a `default` row to the ledger (the card closes). The page's age is its
+`report:delivery-created` tag, and the last check reads the page once under the ledger's lock, so the sha, age, card
+and choice all come from the same bytes; a page without the tag never defaults. Before it opens the issue "Decision
+defaulted: <repo>/<slug>" in the page's repo, it reads the page again: if the page changed, a `void` row opens the
+card again and no issue opens. It writes a `default-notice` row before the create request and a `default-issue` row
+with the link after, so a crash or a lost answer never opens a second issue (a failure before the create request is
 tried again the next hour; a default the owner overruled first gets no issue); the morning report lists each default so the owner can overrule
 it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
 steps never default: a card that names such a subject anywhere in its text never defaults, and `bin/report-check`

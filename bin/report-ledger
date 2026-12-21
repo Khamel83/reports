@@ -6,12 +6,15 @@ page or in chat closes the card on the homepage and in the morning report; a rep
 issue in the page's repo.
 
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
-  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"default-notice"|"lost", "ref"?, "issue"?}
+  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"default-notice"|"default-issue"|"void"|"lost", "ref"?, "issue"?}
 "default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
-choice; bin/report-push writes the row after it opens an issue in the page's repo, so a session acts on it.
+choice. bin/report-push writes the row from one read of the page (its sha in `page`), then a "default-notice" row
+before it asks GitHub for the issue (so a lost answer never opens a second issue), then a "default-issue" row
+with the link. A
+default whose page changed before its issue opened gets a "void" row instead, and the card opens again.
 `key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
 characters (the reply box sends at most 200), hashed with the page. `card` is card_hash() of the whole card's text
-when the answer came. A card is closed only when the newest "reply" or "chat" row has its key and its card text:
+when the answer came. A card is closed only when the newest "reply", "chat" or "default" row has its key and its card text:
 when the session asks again under the same question with other text, the card opens again. Only an answer with a
 choice is recorded; a note alone ("explain the options first") leaves the card open. "lost" rows list replies that no session took (bin/report-push writes them and opens the issue).
 Writers: bin/report-push (reply, lost) and the `decide` command below (chat). Readers: bin/report-index (homepage;
@@ -137,10 +140,11 @@ def read(*paths):
 
 
 def answered(rows):
-    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64)."""
+    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64).
+    A "void" row cancels a default whose page changed before its issue opened: its empty card hash opens the card again."""
     out = {}
     for row in rows:
-        if row.get("source") in ("reply", "chat", "default"):
+        if row.get("source") in ("reply", "chat", "default", "void"):
             out[row["key"]] = row
     return out
 

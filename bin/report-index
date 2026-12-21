@@ -15,6 +15,7 @@ NEEDS_DAYS fold into one "Stale" line with a count, so nothing leaves the homepa
 2026). Morning pages (they repeat other pages' asks) and all but the newest bed page of each repo are left out. Replies come from the local reply caches (bin/report-push, bin/report-replies); no network.
 A page without <meta name="report:summary"> shows the first sentence of its lede instead.
 """
+import hashlib
 import json
 import html
 import importlib.machinery
@@ -200,6 +201,27 @@ def defaults(page):
         if choice:
             out[ledger.flat(q)] = choice
     return out
+
+
+def snapshot(path):
+    """One read of a page file, and every fact a default needs, taken from those same bytes: the sha, the publish time
+    (report:delivery-created, which bin/report rewrites on each publish of changed content), the choices that may
+    default and the card hashes. None when the file cannot be read or has no publish time: such a page never defaults.
+    bin/report writes a page in place (cp, then a rewrite), so a read can catch it half written: such bytes have no
+    publish time yet, or a new one, or (an identical republish) the same cards, so none of them can default early."""
+    try:
+        raw = open(path, "rb").read()
+        page = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    created = re.search(r'<meta name="report:delivery-created" content="([^"]*)"', page)
+    try:
+        when = datetime.fromisoformat(html.unescape(created.group(1))).astimezone(PT) if created else None
+    except ValueError:
+        when = None
+    if not when:
+        return None
+    return dict(sha=hashlib.sha256(raw).hexdigest(), when=when, defaults=defaults(page), cards=dict(ledger.cards(page)))
 
 
 def default_at(r):

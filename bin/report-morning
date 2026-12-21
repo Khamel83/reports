@@ -132,7 +132,11 @@ def lost_replies(root, now=None, hours=30, source="lost"):
     With source="default": cards that took their recommended choice after 3 days with no answer (R-64)."""
     now = now or datetime.now(timezone.utc)
     out = []
-    for row in ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER):
+    rows = ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER)
+    void = {(r.get("key"), r.get("default_at")) for r in rows if r.get("source") == "void"}  # page changed: not taken
+    for row in rows:
+        if (row.get("key"), row.get("at")) in void:
+            continue
         try:
             at = datetime.fromisoformat(str(row.get("at")))
         except ValueError:

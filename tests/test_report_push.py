@@ -257,7 +257,8 @@ class ReportPush(unittest.TestCase):
         for n in range(720):  # one hour at the 5 s poll
             self.push.step("x", self.state, n * 5)
         self.assertEqual(len(self.gh_calls()), 3)  # App token, visibility, issue
-        self.assertEqual(self.sources(), [("default", "Keep it"), ("default-notice", "https://github.com/Khamel83/x/issues/9")])
+        self.assertEqual(self.sources(), [("default", "Keep it"), ("default-notice", "opening"),
+                                          ("default-issue", "https://github.com/Khamel83/x/issues/9")])
         for n in range(720, 1440):  # the next hour: the card is closed and noticed, nothing more
             self.push.step("x", self.state, n * 5)
         self.assertEqual(len(self.gh_calls()), 3)
@@ -289,17 +290,84 @@ class ReportPush(unittest.TestCase):
         self.assertEqual(self.gh_calls(), [])  # nothing to act on: no issue
         self.assertEqual(self.sources()[-1], ("default-notice", ""))
 
-    def test_a_reply_or_a_changed_page_stops_the_default(self):
+    def test_a_reply_stops_the_default(self):
         content = os.environ["REPORTS_CONTENT_DIR"]
         self.due_page()
         unsaved = {"replies": [{"repo": "demo", "slug": "p", "sent_at": "2099-01-01T00:00:00"}]}
         self.assertEqual(self.push.record_defaults(content, unsaved), [])
-        real = self.push.page_sha
-        self.push.page_sha = lambda root, path, n=[0]: (n.__setitem__(0, n[0] + 1), f"sha{n[0]}")[1]  # republished
+
+    def test_a_republish_between_scan_and_write_restarts_the_clock(self):  # reviewer, PR 113
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
+        page = os.path.join(content, "demo", "p", "index.html")
+        real = self.push.index.collect
+
+        def collect_then_republish(root):
+            rows = real(root)  # the scan sees the old page; the same card is then published again, today
+            text = open(page).read().replace("2026-01-01T00:00:00+00:00", self.push.index.datetime.now(
+                self.push.index.timezone.utc).isoformat(timespec="seconds"))
+            with open(page, "w") as f:
+                f.write(text)
+            return rows
+        self.push.index.collect = collect_then_republish
         try:
             self.assertEqual(self.push.record_defaults(content, {}), [])
         finally:
-            self.push.page_sha = real
+            self.push.index.collect = real
+        self.assertEqual(self.sources(), [])
+
+    def test_a_page_without_a_publish_time_never_defaults(self):
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
+        page = os.path.join(content, "demo", "p", "index.html")
+        text = open(page).read().replace('<meta name="report:delivery-created" content="2026-01-01T00:00:00+00:00">', "")
+        with open(page, "w") as f:
+            f.write(text)
+        os.utime(page, (0, 0))  # an old file time alone is not enough
+        self.assertEqual(self.push.record_defaults(content, {}), [])
+
+    def test_a_page_changed_after_the_default_voids_it_and_opens_no_issue(self):  # reviewer, PR 113
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
+        self.assertEqual(len(self.push.record_defaults(content, {})), 1)
+        self.due_page(body="<p>new text</p>")  # the same card on a changed page, before the issue opened
+        self.push.notify_defaults(content, {}, 0)
+        self.assertEqual(self.gh_calls(), [])
+        self.assertEqual([s for s, _ in self.sources()], ["default", "void", "default-notice"])
+        L = self.push.ledger
+        card = dict(L.cards(open(os.path.join(content, "demo", "p", "index.html")).read()))["Keep the demo widget?"]
+        self.assertFalse(L.is_closed(L.answered(L.read(L.LEDGER)), "demo", "p", "Keep the demo widget?", card))
+        self.push.notify_defaults(content, {}, 3600)  # nothing owed any more
+        self.assertEqual(self.gh_calls(), [])
+
+    def test_a_lost_create_answer_never_opens_a_second_issue(self):  # reviewer, PR 113
+        self.due_page()
+        with open(os.environ["GH_BIN"], "w") as f:  # the create fails after it was sent (it may have made the issue)
+            f.write("#!/bin/sh\necho \"gh $*\" >> " + self.gh_log + "\ncase \"$1\" in api) echo true;; issue) exit 1;; esac\n")
+        self.push.take_defaults(self.state, 0)
+        self.assertEqual(len(self.gh_calls()), 3)
+        self.assertEqual(self.sources()[1:], [("default-notice", "opening"), ("default-issue", "unknown")])
+        self.push.take_defaults(self.state, 3600)
+        self.assertEqual(len(self.gh_calls()), 3)  # not asked again
+
+    def test_a_crash_after_the_create_request_never_opens_a_second_issue(self):
+        content = os.environ["REPORTS_CONTENT_DIR"]
+        self.due_page()
+        self.push.record_defaults(content, {})
+        real = self.push.gh
+
+        def crash(args, token):
+            if args[:2] == ["issue", "create"]:
+                raise KeyboardInterrupt  # the process dies with the request sent and no answer read
+            return real(args, token)
+        self.push.gh = crash
+        try:
+            with self.assertRaises(KeyboardInterrupt):
+                self.push.notify_defaults(content, {}, 0)
+        finally:
+            self.push.gh = real
+        self.push.notify_defaults(content, {}, 3600)
+        self.assertEqual(sum("issue create" in c for c in self.gh_calls()), 0)  # the notice row came first
 
     def test_failed_pages_go_to_the_back_so_others_get_a_turn(self):
         for n in range(7):

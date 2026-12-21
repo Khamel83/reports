@@ -103,6 +103,24 @@ class Build(unittest.TestCase):
         self.assertIn("was not taken", out)
         self.assertIn("https://github.com/Khamel83/alpha/issues/1", out)
 
+    def test_a_voided_default_is_not_listed_as_taken(self):
+        import tempfile, json as _json
+        os.makedirs(os.path.join(self.root, "_"), exist_ok=True)
+        with open(os.path.join(self.root, "_", "decisions.jsonl"), "w") as h:
+            for key in ("k1", "k2"):
+                h.write(_json.dumps({"at": "2099-01-01T00:00:00+00:00", "key": key, "source": "default", "answer": "A"}) + "\n")
+            h.write(_json.dumps({"at": "2099-01-01T00:10:00+00:00", "key": "k2", "source": "void",
+                                 "default_at": "2099-01-01T00:00:00+00:00"}) + "\n")
+        with tempfile.TemporaryDirectory() as empty:
+            old = rm.ledger.LEDGER
+            rm.ledger.LEDGER = os.path.join(empty, "none.jsonl")
+            try:
+                taken = rm.lost_replies(self.root, now=rm.datetime.fromisoformat("2099-01-01T01:00:00+00:00"),
+                                        source="default")
+            finally:
+                rm.ledger.LEDGER = old
+        self.assertEqual([r["key"] for r in taken], ["k1"])
+
     def test_meta_in_any_attribute_order(self):
         self.put("alpha", "bed-2026-11-25", "<meta content='bed' name='report:kind'>"
                  "<meta  content=\"blocked\"  name=\"bed:status\">")
