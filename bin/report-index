@@ -15,6 +15,7 @@ NEEDS_DAYS fold into one "Stale" line with a count, so nothing leaves the homepa
 2026). Morning pages (they repeat other pages' asks) and all but the newest bed page of each repo are left out. Replies come from the local reply caches (bin/report-push, bin/report-replies); no network.
 A page without <meta name="report:summary"> shows the first sentence of its lede instead.
 """
+import hashlib
 import json
 import html
 import importlib.machinery
@@ -25,7 +26,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
 
@@ -34,6 +35,8 @@ HOST = os.environ.get("REPORTS_HOST", "reports.khamel.com")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]*\Z")  # the names bin/report accepts; anything else is not a report
 SHOWN = 6  # newest needs-you cards shown open
 NEEDS_DAYS = 14  # owner decision, Dec 9, 2026: finished pages leave the homepage after 14 days
+DEFAULT_DAYS = 3  # owner decision, Dec 20, 2026 (R-64): an unanswered card marked data-default="allowed" takes its recommended choice
+DEFAULTABLE = re.compile(r'<div class="card ask"([^>]*)>\s*<h3>(.*?)</h3>(.*?)(?=<div class="card|</section>|</main>|$)', re.S)
 ASK = re.compile(r'<div class="card (ask|task)"([^>]*)>\s*<h3>(.*?)</h3>', re.S)
 LEDE = re.compile(r'<p class="lede">(.*?)</p>', re.S)
 VIEWS = {"day": ("/", "index.html"), "repo": ("/_/by-repo/", os.path.join("_", "by-repo", "index.html"))}
@@ -111,7 +114,7 @@ def collect(root):
                 q = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", "", q))).strip()
                 if q:  # a choice card is a decision; anything else is a task or reading for the owner (R-64)
                     (asks if cls == "ask" and "data-choices=" in attrs else tasks).append(q)
-            rows.append(dict(asks=asks, tasks=tasks, briefs=briefs(page), cards=dict(ledger.cards(page)),
+            rows.append(dict(asks=asks, tasks=tasks, briefs=briefs(page), cards=dict(ledger.cards(page)), defaults=defaults(page), created=ledger.created(page),
                 summary_fallback=(first.group(1) if first else lede)[:200],
                 repo=repo, path=f"/{repo}/{slug}/",
                 title=html.unescape(title.group(1)).strip() if title else slug,
@@ -190,6 +193,51 @@ def sync_ledger(root):
     return ledger.answered(rows)
 
 
+def defaults(page):
+    """Question -> the choice it takes with no answer, for each card that may default (bin/report-ledger default_choice)."""
+    out = {}
+    for attrs, q, body in DEFAULTABLE.findall(page):
+        choice, _ = ledger.default_choice(attrs, q, body)
+        if choice:
+            out[ledger.flat(q)] = choice
+    return out
+
+
+def snapshot(path):
+    """One read of a page file, and every fact a default needs, taken from those same bytes: the sha, the publish time
+    (report:delivery-created, which bin/report rewrites on each publish of changed content), the choices that may
+    default and the card hashes. None when the file cannot be read or has no publish time: such a page never defaults.
+    bin/report writes a page in place (cp, then a rewrite), so a read can catch it half written: such bytes have no
+    publish time yet, or a new one, or (an identical republish) the same cards, so none of them can default early."""
+    try:
+        raw = open(path, "rb").read()
+        page = raw.decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    tag = ledger.created(page)
+    try:
+        when = datetime.fromisoformat(html.unescape(tag)).astimezone(PT) if tag else None
+    except ValueError:
+        when = None
+    if not when:
+        return None
+    return dict(sha=hashlib.sha256(raw).hexdigest(), when=when, created=tag, defaults=defaults(page),
+                cards=dict(ledger.cards(page)))
+
+
+def default_at(r):
+    return r["when"] + timedelta(days=DEFAULT_DAYS)
+
+
+def due_defaults(rows, now=None, done=None):
+    """(row, question, choice) for each open card that may default and is DEFAULT_DAYS old with no answer and no reply
+    since the page changed. Uses the same page rules as the homepage (open_items)."""
+    now = now or datetime.now(PT)
+    needs, _, stale = open_items(rows, now, done)
+    return [(r, q, r["defaults"][q]) for r in needs + stale for q in r["asks"]
+            if q in r.get("defaults", {}) and now >= default_at(r)]
+
+
 def open_items(rows, now=None, done=None):
     """Pages with open cards, newest first, split three ways: (needs, tasks, stale).
 
@@ -212,7 +260,7 @@ def open_items(rows, now=None, done=None):
         if last and last >= r["when"]:
             continue
         shown = r.get("cards", {})
-        is_open = lambda q: not ledger.is_closed(done, repo, slug, q, shown.get(q))
+        is_open = lambda q: not ledger.is_closed(done, repo, slug, q, shown.get(q), r.get("created", ""))
         open_asks = [a for a in r["asks"] if is_open(a)]
         open_tasks = [t for t in r.get("tasks", []) if is_open(t)]
         if not (open_asks or open_tasks):
@@ -232,12 +280,22 @@ def needs_you(rows, now=None, done=None):
     return open_items(rows, now, done)[0]
 
 
+def default_text(r):
+    """The default each card takes with no answer, and when (owner, Dec 20, 2026: the card names its default and a date)."""
+    picks = [(q, c) for q, c in r.get("defaults", {}).items() if q in r["asks"]]
+    if not picks:
+        return ""
+    when = default_at(r).strftime("%b %-d")
+    return "".join(f'<p><small>{html.escape(q)}: No answer by {when}: takes <b>{html.escape(c)}</b>.</small></p>'
+                   for q, c in picks)
+
+
 def needs_band(needs):
     if not needs:
         return ""
     card = lambda r: (
         f'<div class="card ask"><h3><a href="{html.escape(r["path"])}">{html.escape(r["title"])}</a></h3>'
-        f'{ask_text(r)}'
+        f'{ask_text(r)}{default_text(r)}'
         f'<p><small>{html.escape(r["repo"])} · {clock(r["when"])}</small></p></div>\n')
     cards = "".join(card(r) for r in needs[:SHOWN])
     if needs[SHOWN:]:  # the rest fold away, so the report list stays near the top

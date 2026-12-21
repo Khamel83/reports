@@ -113,5 +113,47 @@ class NeedsYou(unittest.TestCase):
         self.assertNotIn("<li>", index.needs_band([row("/a/new/")]))
 
 
+class Defaults(unittest.TestCase):  # R-64
+    CARD = ('<div class="card ask" data-choices="Keep it|Pause it"{mark}><h3>Keep the demo widget?</h3><dl class="brief">'
+            '<dt>Recommended</dt><dd data-f="recommend"><b>{rec}.</b> It helps.</dd></dl></div>')
+
+    def test_only_marked_cards_whose_recommendation_is_first_may_default(self):
+        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Keep it")),
+                         {"Keep the demo widget?": "Keep it"})
+        self.assertEqual(index.defaults(self.CARD.format(mark="", rec="Keep it")), {})
+        self.assertEqual(index.defaults(self.CARD.format(mark=' data-default="allowed"', rec="Pause it")), {})
+
+    def test_due_after_three_days_and_not_after_a_reply_or_an_answer(self):
+        os.environ["XDG_STATE_HOME"] = os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp()
+        r = dict(row("/a/p/", days=2, asks=("Keep it?",)), cards={"Keep it?": "h"}, defaults={"Keep it?": "Keep it"})
+        self.assertEqual(index.due_defaults([r], NOW), [])
+        old = dict(r, when=NOW - timedelta(days=3, minutes=1))
+        self.assertEqual([(q, c) for _, q, c in index.due_defaults([old], NOW)], [("Keep it?", "Keep it")])
+        done = {index.ledger.card_key("a", "p", "Keep it?"): {"answer": "Drop it", "card": "h"}}
+        self.assertEqual(index.due_defaults([old], NOW, done), [])
+        self.assertIn("No answer by Dec 11: takes <b>Keep it</b>.", index.needs_band([r]))
+
+    def test_a_prefix_or_a_never_subject_does_not_default(self):
+        prefix = self.CARD.replace('data-choices="Keep it|Pause it"', 'data-choices="Keep|Keep it"')
+        self.assertEqual(index.defaults(prefix.format(mark=' data-default="allowed"', rec="Keep it")), {})
+        spend = self.CARD.replace("It helps.", "Spend $40 a month.")
+        self.assertEqual(index.defaults(spend.format(mark=' data-default="allowed"', rec="Keep it")), {})
+
+    def test_inflected_prohibited_actions_do_not_default(self):
+        for words in ("Deleting old backups.", "Paying the vendor.", "Removing old backups."):
+            with self.subTest(words=words):
+                card = self.CARD.replace("It helps.", words)
+                self.assertEqual(index.defaults(card.format(mark=' data-default="allowed"', rec="Keep it")), {})
+
+    def test_all_open_defaults_are_identified_on_the_homepage(self):
+        questions = [f"Decision {n}?" for n in range(5)]
+        defaults = {q: f"Choice {n}" for n, q in enumerate(questions)}
+        r = dict(row("/a/p/", days=2, asks=questions[:4]), defaults=defaults)
+        rendered = index.needs_band([r])
+        for n, q in enumerate(questions[:4]):
+            self.assertIn(f'{q}: No answer by Dec 11: takes <b>Choice {n}</b>.', rendered)
+        self.assertNotIn("Decision 4?", rendered)
+        self.assertNotIn("Choice 4", rendered)
+
 if __name__ == "__main__":
     unittest.main()

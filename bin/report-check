@@ -52,6 +52,9 @@ _here = pathlib.Path(__file__).resolve().parent
 _loader = importlib.machinery.SourceFileLoader("report_reply_box", str(_here / "report-reply-box"))
 box = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_reply_box", _loader))
 _loader.exec_module(box)
+_lloader = importlib.machinery.SourceFileLoader("report_ledger", str(_here / "report-ledger"))
+ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_ledger", _lloader))
+_lloader.exec_module(ledger)
 
 THIN_ON = True  # the way back: False turns the thin-page rules off everywhere (publisher and builder, every page)
 THIN_FROM = "2026-12-16"  # dated pages created on or after this day must pass the rules; undated pages always must
@@ -268,6 +271,11 @@ def card_problems(page):
         rec = fields.get("recommend", "")
         if rec and not any(c.lower() in rec.lower() for c in choices):
             out.append(f'{name}: "Recommended" must name one of the choices')
+        attrs = card.split(">", 1)[0]
+        if 'data-default="allowed"' in attrs:  # owner, Dec 20, 2026 (R-64)
+            _, why = ledger.default_choice(attrs, question, card)
+            if why:
+                out.append(f"{name}: allows a default, but {why} (remove data-default, or use default: never)")
     return out
 
 

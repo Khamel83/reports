@@ -133,11 +133,17 @@ def b_decision(v, p):
     rows += [(label, "choice", result) for label, result in choices if label != rec]
     why = fact(v.get("why"), p + ".why")
     rows.append(("Recommended", "recommend", f"<b>{html.escape(rec)}.</b> {why}"))
-    rows.append(("No answer", "none", fact(v.get("if_no_answer"), p + ".if_no_answer")))
+    allowed = v.get("default", "never")  # owner, Dec 20, 2026 (R-64): no answer in 3 days takes the recommended choice
+    need(allowed in ("allowed", "never"), p + ".default", 'must be "allowed" or "never" (never for money, public exposure, deletes, legal steps)')
+    none = fact(v.get("if_no_answer"), p + ".if_no_answer")
+    if allowed == "allowed":
+        none = f"After 3 days with no answer I take <b>{html.escape(rec)}</b>. {none}"
+    rows.append(("No answer", "none", none))
     rows.append(("Undo", "undo", fact(v.get("undo"), p + ".undo")))
     ordered = [rec] + [c for c in labels if c != rec]
     dl = "".join(f'<dt>{html.escape(dt)}</dt><dd data-f="{f}">{dd}</dd>' for dt, f, dd in rows)
-    return (f'<div class="card ask" data-choices="{html.escape("|".join(ordered))}"><h3>{html.escape(q)}</h3>'
+    mark = ' data-default="allowed"' if allowed == "allowed" else ""
+    return (f'<div class="card ask" data-choices="{html.escape("|".join(ordered))}"{mark}><h3>{html.escape(q)}</h3>'
             f'<dl class="brief">{dl}</dl></div>')
 
 

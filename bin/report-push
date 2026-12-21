@@ -11,6 +11,10 @@ The first run marks the inbox as read without pushing, so old replies are never 
 Cost: one inbox list request per poll when idle (720 an hour, about 518,000 a month) to our own inbox API on
 the tailnet; no paid provider. Plus one content read per new reply. GitHub: three requests per try to open a lost reply's
 issue (App token, repo visibility, issue), at most 12 tries 15 minutes apart; none otherwise.
+Defaults (owner, Dec 20, 2026, R-64): at most once an hour this reads the content tree (no network) for cards marked
+data-default="allowed" with no answer for 3 days, and writes a "default" ledger row for each (the card closes; under
+the ledger lock, from one read of the page, so no answer is overwritten). No GitHub request: the homepage and the
+morning report show each default, and a session reads the ledger before it works on a page (report skill, step 10).
 env: REPORTS_DROP_API (required), REPORT_PUSH_POLL (5), REPORT_PUSH_RETRY (600), HERDR_BIN (herdr),
      REPORT_PUSH_ALARM_POLLS (120: polls in a row that fail before bin/report-alarm opens an issue)
 """
@@ -33,6 +37,9 @@ _loader.exec_module(replies)
 _lloader = importlib.machinery.SourceFileLoader("report_ledger", str(HERE / "report-ledger"))
 ledger = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_ledger", _lloader))
 _lloader.exec_module(ledger)
+_iloader = importlib.machinery.SourceFileLoader("report_index", str(HERE / "report-index"))
+index = importlib.util.module_from_spec(importlib.util.spec_from_loader("report_index", _iloader))
+_iloader.exec_module(index)
 
 STATE_DIR = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state")
 ORIGINS = STATE_DIR / "report-origins.jsonl"
@@ -163,6 +170,68 @@ def open_issue(r, why=""):
         return ""
 
 
+def replied_since(repo, slug, when, state):
+    """True when the page has an owner reply at or after `when`: saved caches, and replies this process holds unsaved."""
+    last = index.replied().get((repo, slug))
+    for x in state.get("replies", []):
+        if (x.get("repo"), x.get("slug")) != (repo, slug):
+            continue
+        try:
+            at = index.datetime.fromisoformat(str(x.get("sent_at")).replace("Z", "+00:00"))
+        except ValueError:
+            return True  # an unreadable reply time: never guess
+        at = at if at.tzinfo else at.replace(tzinfo=index.timezone.utc)
+        last = max(last, at) if last else at
+    return bool(last and last >= when)
+
+
+DEFAULTS_EVERY = 3600  # seconds between content scans for due defaults
+
+
+def page_file(root, repo, slug):
+    return os.path.join(root, repo, slug, "index.html")
+
+
+def record_defaults(root, state, now=None):
+    """Write a "default" ledger row for each due card. The scan only finds candidates. The last check runs under the
+    ledger's lock, which every answer writer also takes (bin/report-ledger append), and reads the page once: its sha,
+    publish time, card hash and default choice all come from those same bytes (index.snapshot), and so does the row.
+    A new publish tag restarts the 3-day clock; restoring old bytes can restore their old tag and waiting period.
+    The ledger check prevents a matching answer from being overwritten by a default."""
+    now = now or index.datetime.now(index.PT)
+    done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
+    written = []
+    for r, q, choice in index.due_defaults(index.collect(root), now=now, done=done):
+        repo, slug = r["path"].strip("/").split("/")
+        row = dict(repo=repo, slug=slug, key=ledger.card_key(repo, slug, q), question=ledger.norm(q), answer=choice,
+                   source="default")
+
+        def still_due(current):
+            snap = index.snapshot(page_file(root, repo, slug))
+            if (not snap or snap["defaults"].get(q) != choice or not snap["cards"].get(q)
+                    or now < snap["when"] + index.timedelta(days=index.DEFAULT_DAYS)
+                    or ledger.is_closed(current, repo, slug, q, snap["cards"][q], snap["created"])
+                    or replied_since(repo, slug, snap["when"], state)):
+                return False
+            row.update(card=snap["cards"][q], page=snap["sha"], page_time=snap["created"])
+            return True
+
+        made = ledger.append_if(row, still_due, extra=(os.path.join(root, ledger.CONTENT_COPY),))
+        if made:
+            written.append(made)
+            print(f"defaulted {r['path']}: {q[:80]} -> {choice}", flush=True)
+    return written
+
+
+def take_defaults(state, now, content=None):
+    """Once an hour: record due defaults (atomic with answers). No GitHub request: the ledger row closes the card, and
+    the homepage and the morning report show each default so the owner can overrule it (R-64)."""
+    if "defaults_at" in state and now - state["defaults_at"] < DEFAULTS_EVERY:
+        return []
+    state["defaults_at"] = now
+    return record_defaults(content or ledger.content_dir(), state)
+
+
 ISSUE_RETRY = 900  # seconds between tries to open the issue of a lost reply
 ISSUE_TRIES = 12  # then the reply is recorded with no issue (the morning report says so)
 
@@ -269,6 +338,11 @@ def step(base, state, now):
         settle_lost(state, now)
     except Exception as err:  # noqa: BLE001  the queue stays; next poll tries again
         print(f"lost-reply step failed ({type(err).__name__}: {err})", flush=True)
+    try:  # only right after a full inbox read: an owner reply that has not arrived yet must never lose to a default
+        if not failed:
+            take_defaults(state, now)
+    except Exception as err:  # noqa: BLE001  defaults never stop replies; the next hour tries again
+        print(f"defaults step failed ({type(err).__name__}: {err})", flush=True)
     if failed:
         raise failed
     return pushed

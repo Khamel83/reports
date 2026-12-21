@@ -109,7 +109,7 @@ def collect(root, date, skipped=None):
             lede = re.search(r'<p class="lede">(.*?)</p>', page, re.S)
             status = meta(page, "bed:status")
             found = ledger.cards(page)
-            asks = [q for q, card in found if not ledger.is_closed(done, repo, slug, q, card)]  # answered cards leave
+            asks = [q for q, card in found if not ledger.is_closed(done, repo, slug, q, card, ledger.created(page))]  # answered cards leave
             answered_here = len(found) - len(asks)
             stats = [(text(b), text(label)) for b, label in
                      re.findall(r'<div class="stat"><b>(.*?)</b>(.*?)</div>', page, re.S)]
@@ -127,8 +127,9 @@ def collect(root, date, skipped=None):
     return rows
 
 
-def lost_replies(root, now=None, hours=30):
-    """Replies that no session took in the last `hours` (ledger rows "lost"; bin/report-push opened an issue for each)."""
+def lost_replies(root, now=None, hours=30, source="lost"):
+    """Replies that no session took in the last `hours` (ledger rows "lost"; bin/report-push opened an issue for each).
+    With source="default": cards that took their recommended choice after 3 days with no answer (R-64)."""
     now = now or datetime.now(timezone.utc)
     out = []
     for row in ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER):
@@ -138,7 +139,7 @@ def lost_replies(root, now=None, hours=30):
             continue
         if at.tzinfo is None:  # a time with no offset is read as UTC
             at = at.replace(tzinfo=timezone.utc)
-        if row.get("source") == "lost" and (now - at).total_seconds() < hours * 3600:
+        if row.get("source") == source and (now - at).total_seconds() < hours * 3600:
             out.append(row)
     return out
 
@@ -296,7 +297,7 @@ def clean(fragment):
     return out if re.search(r'<h2>|<div class="card verdict">', out) else ""
 
 
-def render(rows, date, skipped=(), analysis=None, lost=(), quality=""):
+def render(rows, date, skipped=(), analysis=None, lost=(), quality="", defaulted=()):
     e = html.escape
     by, asks = counts(rows)
     day = datetime.strptime(date, "%Y-%m-%d").strftime("%A, %B %-d")
@@ -324,6 +325,13 @@ def render(rows, date, skipped=(), analysis=None, lost=(), quality=""):
            else "No issue could be opened; send it again on the page.")
         + f'</p><p><a class="btn" href="/{e(r.get("repo", ""))}/{e(r.get("slug", ""))}/">Open the page</a></p></div>\n'
         for r in lost)
+    lost_cards += "".join(
+        f'<div class="card ask"><h3>{e(r.get("repo", ""))}/{e(r.get("slug", ""))} took &ldquo;{e(r.get("answer", ""))}&rdquo; '
+        f'with no answer from you</h3><p>{e(r.get("question", ""))}: 3 days with no answer, so the recommended choice '
+        f'was taken (R-64). Overrule it on the page'
+        + (f' or on <a href="{e(r["issue"])}">its issue</a>' if str(r.get("issue", "")).startswith("https://") else "")
+        + f'.</p><p><a class="btn" href="/{e(r.get("repo", ""))}/{e(r.get("slug", ""))}/">Open the page</a></p></div>\n'
+        for r in defaulted)
     needs = (f'<section>\n<h2>{"Asks in each report" if analysis else "Needs you"}</h2>\n{warning}{lost_cards}{ask_cards}</section>\n'
              if ask_cards or warning or lost_cards else "")
     if analysis:  # clean() output: every part is already a top-level <section>
@@ -409,7 +417,8 @@ def main():
             sys.stdout.write(prompt(rows, args[2]))
             return
         with open(args[3], "w", encoding="utf-8") as handle:
-            handle.write(render(rows, args[2], skipped, analysis, lost_replies(args[1]), page_quality(args[1], args[2])))
+            handle.write(render(rows, args[2], skipped, analysis, lost_replies(args[1]), page_quality(args[1], args[2]),
+                                lost_replies(args[1], source="default")))
     else:
         print(__doc__.split("\n\n")[1] + "\n\n" + __doc__.split("\n\n")[2], file=sys.stderr)
         sys.exit(2)

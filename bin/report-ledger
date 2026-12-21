@@ -6,10 +6,14 @@ page or in chat closes the card on the homepage and in the morning report; a rep
 issue in the page's repo.
 
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
-  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"lost", "ref"?, "issue"?}
+  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost", "ref"?, "issue"?}
+"default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
+choice. bin/report-push writes the row from one read of the page (its sha in `page`, its publish tag in `page_time`;
+the default closes the card only while the page keeps that tag, see is_closed); the homepage and the morning
+report show it, so the owner can overrule it with a newer answer.
 `key` is card_key(repo, slug, question): the card's question, lowercased and with its spaces collapsed, cut to 200
 characters (the reply box sends at most 200), hashed with the page. `card` is card_hash() of the whole card's text
-when the answer came. A card is closed only when the newest "reply" or "chat" row has its key and its card text:
+when the answer came. A card is closed only when the newest "reply", "chat" or "default" row has its key and its card text:
 when the session asks again under the same question with other text, the card opens again. Only an answer with a
 choice is recorded; a note alone ("explain the options first") leaves the card open. "lost" rows list replies that no session took (bin/report-push writes them and opens the issue).
 Writers: bin/report-push (reply, lost) and the `decide` command below (chat). Readers: bin/report-index (homepage;
@@ -57,15 +61,76 @@ def card_hash(question, body):
     return hashlib.sha256(f"{flat(question)}\n{flat(REPLY_BOX.sub(' ', body))}".encode()).hexdigest()[:16]
 
 
+# Owner, Dec 20, 2026 (R-64): money, public exposure, deletes and legal steps never take a default. Fail closed: the
+# list is wide on purpose (a card that only mentions "cost" or "send" does not default; it waits for the owner); a card
+# that names any of these anywhere in its text (question, About, choices, results, Recommended) never defaults, and
+# bin/report-check refuses it when it asks to. The list is a net, not a proof.
+NEVER_DEFAULT = re.compile(
+    r"[$€£]\s?\d|\b\d+\s?(usd|dollars?|eur|euros?)\b|\b("
+    # money
+    r"money|pay|pays|paying|paid|payment|payments|purchase|purchases|buy|bought|spend|spending|spent|subscription|subscriptions|"
+    r"subscribe|billing|bill|bills|invoice|charge|charged|charges|price|prices|pricing|cost|costs|fee|fees|upgrade|"
+    r"account|accounts|sign[ -]?up|credit|refund|donate|donation|donations|gift|"
+    r"transfer|wire|invest|investment|sell|sale|sales|loan|budget|premium|trial|renew|renewal|license|licence|"
+    # public exposure
+    r"public|publicly|publish|publishing|published|release|launch|share|sharing|shared|post|posting|announce|"
+    r"announcement|send|email|e-mail|tweet|social|website|domain|dns|firewall|funnel|expose|exposure|exposed|port|"
+    r"ports|tunnel|access|permission|permissions|invite|invitation|credential|credentials|secret|secrets|password|"
+    r"passwords|token|tokens|login|oauth|"
+    # deletes
+    r"delete|deletes|deleted|deleting|deletion|remove|removes|removed|removing|removal|prune|purge|wipe|erase|destroy|overwrite|"
+    r"truncate|forget|rm|drop|discard|archive|retire|revoke|cancel|cancellation|unsubscribe|reset|"
+    # legal
+    r"legal|law|court|attorney|lawyer|lawsuit|contract|contracts|agreement|consent|sign|signature|tax|taxes|"
+    r"filing|custody|divorce|settlement|compliance|liability|insurance)\b", re.I)
+RECOMMEND = re.compile(r'<dd data-f="recommend">(.*?)</dd>', re.S)
+
+
+def recommended_choice(body):
+    """The choice a card recommends: the bold lead of its Recommended field ("<b>Keep it.</b> why"), without the end dot."""
+    found = RECOMMEND.search(body)
+    lead = re.match(r"\s*<b>(.*?)</b>", found.group(1), re.S) if found else None
+    return flat(lead.group(1)).rstrip(".").strip() if lead else ""
+
+
+def default_choice(attrs, question, body):
+    """(choice, "") when the card may default, else ("", why not). It may when it is marked data-default="allowed",
+    its recommended choice is exactly the first of data-choices, and no never-default subject is named in it."""
+    if 'data-default="allowed"' not in attrs:
+        return "", ""
+    given = re.search(r'data-choices="([^"]*)"', attrs)
+    choices = [c.strip() for c in html.unescape(given.group(1)).split("|")] if given else []
+    rec = recommended_choice(body)
+    if not choices or rec != choices[0]:
+        return "", f'its "Recommended" must start with the first choice in bold, exactly: <b>{choices[0] if choices else "?"}.</b>'
+    hit = NEVER_DEFAULT.search(f"{flat(question)} {flat(REPLY_BOX.sub(' ', body))} {' '.join(choices)}")
+    if hit:
+        return "", f'it names "{hit.group(0)}"; money, public exposure, deletes and legal steps never default'
+    return choices[0], ""
+
+
 def cards(page):
     """(question text, card hash) of each decision card on a page."""
     return [(" ".join(html.unescape(re.sub(r"<[^>]+>", "", q)).split()), card_hash(q, body)) for q, body in CARD.findall(page)]
 
 
-def is_closed(done, repo, slug, question, card):
-    """True when the newest answer to this question was given to this same card text."""
+CREATED = re.compile(r'<meta name="report:delivery-created" content="([^"]*)"')
+
+
+def created(page):
+    """The page's publish time tag (bin/report writes it on each publish of changed source), or ""."""
+    found = CREATED.search(page or "")
+    return found.group(1) if found else ""
+
+
+def is_closed(done, repo, slug, question, card, page_time=""):
+    """True when the newest answer to this question was given to this same card text. A default (R-64) closes the
+    card only while the page has the same publish tag (`page_time`). A new tag reopens it; restoring old bytes can
+    restore an old tag and its default. A republish that retains the tag does not restart the waiting period."""
     row = done.get(card_key(repo, slug, question))
-    return bool(row and card and row.get("card") == card)
+    if not (row and card and row.get("card") == card):
+        return False
+    return row.get("source") != "default" or bool(page_time) and row.get("page_time") == page_time
 
 
 def page_cards(repo, slug, content=None):
@@ -100,12 +165,27 @@ def read(*paths):
 
 
 def answered(rows):
-    """key -> the newest answer row (reply or chat)."""
+    """key -> the newest answer row (reply, chat, or default: the recommended choice taken after DEFAULT_DAYS, R-64)."""
     out = {}
     for row in rows:
-        if row.get("source") in ("reply", "chat"):
+        if row.get("source") in ("reply", "chat", "default"):
             out[row["key"]] = row
     return out
+
+
+def append_if(row, check, path=None, extra=()):
+    """Append `row` only if check(answered rows) is true, read and decided under the same lock append() takes, so no
+    answer can land between the check and the write. Returns the row written, or None."""
+    path = pathlib.Path(path or LEDGER)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not check(answered(read(path, *extra))):
+            return None
+        row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **row}
+        with open(path, "a") as handle:
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+    return row
 
 
 def append(row, path=None):
@@ -150,8 +230,9 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "list":
         repo, slug = argv[1], argv[2]
         done = answered(read(LEDGER, pathlib.Path(content_dir(), CONTENT_COPY)))
-        for q, card in questions(content_dir(), repo, slug):
-            row = done.get(card_key(repo, slug, q)) if is_closed(done, repo, slug, q, card) else None
+        page = pathlib.Path(content_dir(), repo, slug, "index.html").read_text(encoding="utf-8")
+        for q, card in cards(page):
+            row = done.get(card_key(repo, slug, q)) if is_closed(done, repo, slug, q, card, created(page)) else None
             print(f"{'ANSWERED' if row else 'open    '}  {q}" + (f"  ->  {row['answer']} ({row['source']})" if row else ""))
         return 0
     if len(argv) == 5 and argv[0] == "decide":
