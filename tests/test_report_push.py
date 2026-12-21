@@ -311,7 +311,7 @@ class ReportPush(unittest.TestCase):
         done = L.answered(L.read(L.LEDGER))
         self.assertTrue(L.is_closed(done, "demo", "p", "Keep the demo widget?", card, L.created(old)))
         new = old.replace("2026-01-01T00:00:00+00:00", self.push.index.datetime.now(
-            self.push.index.timezone.utc).isoformat(timespec="seconds"))  # the same card, published again (any way)
+            self.push.index.timezone.utc).isoformat(timespec="seconds"))  # the same card with a new publish tag
         with open(page, "w") as f:
             f.write(new)
         self.assertFalse(L.is_closed(done, "demo", "p", "Keep the demo widget?", card, L.created(new)))

@@ -125,8 +125,8 @@ def created(page):
 
 def is_closed(done, repo, slug, question, card, page_time=""):
     """True when the newest answer to this question was given to this same card text. A default (R-64) closes the
-    card only on the page version it was taken on (`page_time`, the publish tag): any republish of the page, by the
-    publisher, a git fast-forward or a reset, opens the card again and starts its 3 days again."""
+    card only while the page has the same publish tag (`page_time`). A new tag reopens it; restoring old bytes can
+    restore an old tag and its default. A republish that retains the tag does not restart the waiting period."""
     row = done.get(card_key(repo, slug, question))
     if not (row and card and row.get("card") == card):
         return False

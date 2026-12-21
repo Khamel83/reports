@@ -82,8 +82,10 @@ changed. The recommended choice must be the first of `data-choices`. The homepag
 <choice>". Once an hour `bin/report-push` writes a `default` row to the ledger (the card closes). The page's age is its
 `report:delivery-created` tag, and the last check reads the page once under the ledger's lock, so the sha, age, card
 and choice all come from the same bytes; a page without the tag never defaults. The row keeps that tag, and a default
-closes the card only while the page still has it: a republish of any kind opens the card again and starts its 3 days
-again. No default is taken in a poll whose inbox read failed. It makes no GitHub request: the
+closes the card only while the page still has it. A publish with a new tag opens the card again and starts its 3 days
+again. Restoring old page bytes (for example by reset or fast-forward) can restore an old tag: an old default can
+close the card again, or the restored card can be immediately due. An identical republish that keeps the tag does
+not restart the wait. No default is taken in a poll whose inbox read failed. It makes no GitHub request: the
 homepage shows the date a card will default, and the morning report lists each default so the owner can overrule
 it. A card without the mark never defaults, so older pages are not affected. Money, public exposure, deletes and legal
 steps never default: a card that names such a subject anywhere in its text never defaults, and `bin/report-check`

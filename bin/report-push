@@ -196,7 +196,8 @@ def record_defaults(root, state, now=None):
     """Write a "default" ledger row for each due card. The scan only finds candidates. The last check runs under the
     ledger's lock, which every answer writer also takes (bin/report-ledger append), and reads the page once: its sha,
     publish time, card hash and default choice all come from those same bytes (index.snapshot), and so does the row.
-    So an answer is never overwritten by a default, and a republish restarts the 3-day clock."""
+    A new publish tag restarts the 3-day clock; restoring old bytes can restore their old tag and waiting period.
+    The ledger check prevents a matching answer from being overwritten by a default."""
     now = now or index.datetime.now(index.PT)
     done = ledger.answered(ledger.read(os.path.join(root, ledger.CONTENT_COPY), ledger.LEDGER))
     written = []
