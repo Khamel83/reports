@@ -1,6 +1,7 @@
 <!-- janitor:begin:recent -->
 ### Owner decisions
 
+- 2026-12-20, 2:27 PM PT: "r64- yes on both" (R-64). A decision card with no answer after 3 days takes its recommended choice; the ledger records source `default`, bound to the page version (`page_time`), and the morning report lists it. Money, public exposure, deletes and legal steps never default. Owner tasks have their own homepage band; nothing ages off silently. Live Dec 20, 2026 (#108, #119; Infra #3546, #3550).
 - 2026-12-19, 5:13 PM PT: reset the December retry counter to 0 once (done 5:14 PM PT; old file kept as `~/.local/state/reports/retry-budget.json.2026-12-19-before-reset`). 5:14 PM PT: "100 reports is arbitrary, make it 500": the retry timer may make 500 deploys a month, at most 8 for one page (Khamel83/infra#3508). Issue #97.
 - 2026-11-24: Reports are dark first and use the band layout in `DESIGN.md`. The old narrow warm-paper column is retired.
 - 2026-11-24: Everything the owner is meant to read, including plans, goes out as a report link. No relative paths (Khamel83/infra#2421, merged).

@@ -1,4 +1,7 @@
 # Handoff
+## R-64 defaults live 2026-12-20 (7:38 PM PT)
+Done: homepage bands (#108), 3-day default (#119, merged 6:50 PM PT; report-push restarted 7:38 PM PT on 62118da, journal clean), skill text (Infra #3546, #3550). report-push takes defaults hourly, only after a good inbox read, with 0 GitHub requests. Issues #110, #112, #114, #116, #118 closed. In flight: none. Next check: no card is 3 days old under the new mark yet, so `journalctl --user -u report-push --since today | grep -c defaulted` stays 0 until the first default is due.
+Recheck: `bin/report-ledger list <repo> <slug>`; `grep -c 'source.*default' ~/.local/state/report-decisions.jsonl`.
 ## Needs you cleanup 2026-12-20 (2:18 to about 2:30 PM PT)
 Owner asked what "needs me" means. Answer: a decision card from the last 14 days with no reply and no ledger answer; it leaves only on an answer or a silent 14-day expiry (R-64). Owner took all recommendations: 8 cards answered (ledger, 4 handoff issues; see CONTEXT.md); the device-table card was reopened. 2:27 PM PT: owner said yes to both R-64 rule changes; build in progress. Left on Needs you: one owner-only task, infra bed morning sheet, float bed (expires Dec 21), HA device table. The homepage drops the answered cards at the next publish.
 Recheck: `bin/report-ledger list infra ci-weekly-2026-w50`; `grep -c 'card ask' ~/code/reports-content/index.html` after the next publish.
