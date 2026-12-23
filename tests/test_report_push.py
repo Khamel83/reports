@@ -94,7 +94,7 @@ class ReportPush(unittest.TestCase):
         self.push.HANDLERS = handlers
         self.inbox.add("janitor", "automatic-owner-decision", "Decisions: Deploy after merge.")
         reply = self.inbox.content["d1"]
-        reply.update(reply_id="reply-1", sender="owner@example.com",
+        reply.update(reply_id="reply-1", sender="test-owner",
                      page_url="https://reports.khamel.com/janitor/automatic-owner-decision/",
                      answers=[{"question": "Should Janitor deploy after merge?", "choice": "Yes", "note": ""}])
         self.push.step("x", self.state, 0)
