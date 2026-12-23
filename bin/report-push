@@ -392,6 +392,7 @@ def step(base, state, now):
         try:  # one bad reply is logged and dropped; it never blocks or repeats the others
             r = item["reply"]
             if service_handler(r, r.get("repo"), r.get("slug")):
+                remember(ref_for(r["repo"], r["drop_id"]), r)
                 print(f"handed off {r.get('drop_id')} to opted-in service", flush=True)
                 continue
             pane = where.get((r.get("repo"), r.get("slug")))

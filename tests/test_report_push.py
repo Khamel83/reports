@@ -102,6 +102,12 @@ class ReportPush(unittest.TestCase):
         self.assertTrue(target.is_file())
         self.assertEqual(target.stat().st_mode & 0o777, 0o600)
         self.assertEqual(json.loads(target.read_text()), reply)
+        self.state["pending"].append({"reply": reply, "since": 0})  # resume after interrupted save
+        self.push.step("x", self.state, 1)
+        records = [json.loads(row) for row in self.push.REF_MAP.read_text().splitlines()]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["ref"], self.push.ref_for("janitor", "d1"))
+        self.assertEqual(records[0]["underlying"], reply["page_url"])
         self.assertEqual(self.state["pending"], [])
         self.assertEqual(self.pushed(), [])
         self.push.step("x", self.state, 5)
