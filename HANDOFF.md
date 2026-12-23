@@ -1,7 +1,11 @@
 # Handoff
-## Opt-in service reply handoff (source only, Dec 22, 2026)
-Done: `bin/report-push` can write a validated Reports decision reply to an opted-in service directory instead of requiring a live Herdr pane. Opt-in: exact regular `enabled` file under `~/.local/state/report-handlers/<repo>/<slug>/`; output is atomic `reply-<sha256-of-drop-id>.json`, mode 0600, no overwrite. Invalid replies or write failures keep the current session/lost-issue path. Focused source test: `python3 -m unittest tests.test_report_push` (25 tests pass).
-R-65 next check after review and restart. Verify one reply reaches its registered consumer without a second session delivery. Recheck with `python3 -m unittest tests.test_report_push`.
+## R-65 · Dec 22, 2026
+
+The registered service received one signed decision at 11:26 PM PT and published its result.
+The initial delivery missed the reference lookup. Repaired that local mapping once from
+the original reply. A regression test reproduced the missing entry and passed after adding
+the normal reference writer. All 25 report-push tests passed. After review restart the
+Forge worker and verify registration on a saved reply in isolation. Never resend a decision.
 
 ## R-64 defaults live 2026-12-20 (7:38 PM PT)
 Done: homepage bands (#108), 3-day default (#119, merged 6:50 PM PT; report-push restarted 7:38 PM PT on 62118da, journal clean), skill text (Infra #3546, #3550). report-push takes defaults hourly, only after a good inbox read, with 0 GitHub requests. Issues #110, #112, #114, #116, #118 closed. In flight: none. Next check: no card is 3 days old under the new mark yet, so `journalctl --user -u report-push --since today | grep -c defaulted` stays 0 until the first default is due.

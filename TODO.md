@@ -25,10 +25,9 @@
       the reply goes to the page's repo first (its session reads it with `bin/report-replies`), Factory only when no
       session takes it. Needs a Factory intake change; decide the hand-over rule with Factory.
 - [ ] R-6 Look at light mode and at a real phone after design v2 (the owner uses dark mode; tokens only).
-- [ ] R-65 Add an exact opt-in, session-independent service handoff for authenticated named decision replies;
-      verify one delivered file after the reviewed service restart.
-
 ## Done
+
+- [x] R-65 · [#123](https://github.com/Khamel83/reports/pull/123) deployed. One signed choice reached its service and the updated page passed readback Dec 22. Save the reply reference on this route too.
 
 - [x] R-4 Reply box on each page, with a Worker that sends the reply to the agent: https://github.com/Khamel83/reports/pull/10,
       merged Nov 24, 2026, 11:50 PM PT. Live since 10:50 PM PT; first real reply made one Factory task at 10:55 PM PT.
