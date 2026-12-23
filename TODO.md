@@ -25,6 +25,8 @@
       the reply goes to the page's repo first (its session reads it with `bin/report-replies`), Factory only when no
       session takes it. Needs a Factory intake change; decide the hand-over rule with Factory.
 - [ ] R-6 Look at light mode and at a real phone after design v2 (the owner uses dark mode; tokens only).
+- [ ] R-65 Add an exact opt-in, session-independent service handoff for authenticated named decision replies;
+      verify one delivered file after the reviewed service restart.
 
 ## Done
 

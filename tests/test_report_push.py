@@ -1,3 +1,4 @@
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -81,6 +82,50 @@ class ReportPush(unittest.TestCase):
         self.assertRegex(self.pushed()[0], r"^wD:p1\|REPORTS-[A-HJ-NP-Z2-9]{4}: Omar replied on https://r/reports/rethink/")
         self.push.step("x", self.state, 5)
         self.assertEqual(len(self.pushed()), 1)  # sent once
+
+    def test_opted_in_service_receives_one_private_atomic_reply_file(self):
+        handlers = pathlib.Path(self.dir, "report-handlers")
+        directory = handlers / "janitor" / "automatic-owner-decision"
+        directory.mkdir(parents=True, mode=0o700)
+        directory.chmod(0o700)
+        (directory.parent).chmod(0o700)
+        handlers.chmod(0o700)
+        (directory / "enabled").touch(mode=0o600)
+        self.push.HANDLERS = handlers
+        self.inbox.add("janitor", "automatic-owner-decision", "Decisions: Deploy after merge.")
+        reply = self.inbox.content["d1"]
+        reply.update(reply_id="reply-1", sender="owner@example.com",
+                     page_url="https://reports.khamel.com/janitor/automatic-owner-decision/",
+                     answers=[{"question": "Should Janitor deploy after merge?", "choice": "Yes", "note": ""}])
+        self.push.step("x", self.state, 0)
+        target = directory / ("reply-" + hashlib.sha256(b"d1").hexdigest() + ".json")
+        self.assertTrue(target.is_file())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(target.read_text()), reply)
+        self.assertEqual(self.state["pending"], [])
+        self.assertEqual(self.pushed(), [])
+        self.push.step("x", self.state, 5)
+        self.assertEqual(len(list(directory.glob("reply-*.json"))), 1)
+
+    def test_invalid_opted_in_reply_keeps_session_and_issue_fallback(self):
+        handlers = pathlib.Path(self.dir, "report-handlers")
+        directory = handlers / "janitor" / "automatic-owner-decision"
+        directory.mkdir(parents=True, mode=0o700)
+        directory.chmod(0o700)
+        directory.parent.chmod(0o700)
+        handlers.chmod(0o700)
+        (directory / "enabled").touch(mode=0o600)
+        self.push.HANDLERS = handlers
+        self.origin("janitor", "automatic-owner-decision", "gone")
+        self.inbox.add("janitor", "automatic-owner-decision", "Deploy after merge.")
+        self.inbox.content["d1"].update(reply_id="reply-1", drop_id="drop-1",
+                                        page_url="https://reports.khamel.com/janitor/automatic-owner-decision/",
+                                        answers=[{"question": "Should Janitor deploy after merge?", "choice": "Yes"}])
+        self.push.step("x", self.state, 0)
+        self.assertEqual(len(self.state["pending"]), 1)  # sender is missing; use existing fallback
+        for t in range(5, 700, 5):
+            self.push.step("x", self.state, t)
+        self.assertEqual(len([c for c in self.gh_calls() if c.startswith("gh issue")]), 1)
 
     def gh_calls(self):
         """One string per fake GitHub request (an issue body can have several lines)."""

@@ -8,6 +8,7 @@
 - 2026-11-24: `reports.khamel.com/` is a dashboard of all pages, newest first, by day or by repo.
 
 ### Recent source activity (past commits, not open tasks)
+- 2026-12-22: `feat/service-report-handoff` adds an opt-in file handoff for authenticated named decision replies, with tests. Only a registered page can use this route. Report access and the consumer’s own decision checks remain separate.
 - 054be465b3aa45b5e03e3d688d4ed67fcd283dc9: Handoff recorded design v2 and the dashboard as live, and recorded open gaps (#8).
 - 1610c99fec9e663c8503facd276c1975003a840f: Design v2 (dark first, bands, layout parts) and the dashboard at / (#6).
 - a0d83f229f8084f5706142128a2022d3d4d24378: Deploy runs from the content directory.
