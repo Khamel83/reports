@@ -26,6 +26,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -46,6 +47,7 @@ ORIGINS = STATE_DIR / "report-origins.jsonl"
 STATE = STATE_DIR / "report-push.json"
 POLL = float(os.environ.get("REPORT_PUSH_POLL", "5"))
 RETRY = float(os.environ.get("REPORT_PUSH_RETRY", "600"))
+HANDLERS = STATE_DIR / "report-handlers"
 
 
 def origins():
@@ -119,6 +121,74 @@ def gh(args, token, timeout=30):
 
 
 REPO_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+
+
+def _handler_reply(r, repo, slug):
+    """Return a validated reply for this exact Reports page and a named choice."""
+    if not isinstance(r, dict) or r.get("schema") != "reports.reply.v1":
+        return None
+    if r.get("repo") != repo or r.get("slug") != slug:
+        return None
+    if not isinstance(repo, str) or not isinstance(slug, str):
+        return None
+    if not REPO_NAME.fullmatch(repo) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,127}", slug):
+        return None
+    if r.get("page_url") != f"https://reports.khamel.com/{repo}/{slug}/":
+        return None
+    for field in ("sender", "reply_id", "drop_id"):
+        value = r.get(field)
+        if not isinstance(value, str) or not value.strip() or len(value) > 256:
+            return None
+    answers = r.get("answers")
+    if not isinstance(answers, list) or not answers:
+        return None
+    if any(not isinstance(answer, dict)
+           or not isinstance(answer.get("question"), str) or not answer["question"].strip()
+           or not isinstance(answer.get("choice"), str) or not answer["choice"].strip()
+           for answer in answers):
+        return None
+    return r
+
+
+def service_handler(r, repo, slug, root=None):
+    """Persist an opted-in page reply once; False leaves session/issue fallback active."""
+    value = _handler_reply(r, repo, slug)
+    if value is None:
+        return False
+    try:
+        root = pathlib.Path(root if root is not None else HANDLERS)
+        # Both components passed the single-name checks above. No directory scans.
+        directory = root / repo / slug
+        for parent in (root, root / repo, directory):
+            mode = parent.lstat().st_mode
+            if not stat.S_ISDIR(mode) or mode & 0o077:
+                return False
+        if not stat.S_ISREG((directory / "enabled").lstat().st_mode):
+            return False
+        digest = hashlib.sha256(value["drop_id"].encode("utf-8")).hexdigest()
+        target = directory / f"reply-{digest}.json"
+        data = (json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+        temporary = directory / f".reply-{digest}-{os.getpid()}-{time.time_ns()}.tmp"
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            try:
+                os.link(temporary, target, follow_symlinks=False)
+            except FileExistsError:
+                target_mode = target.lstat().st_mode
+                if not stat.S_ISREG(target_mode) or target_mode & 0o077 or target.read_bytes() != data:
+                    return False
+        finally:
+            try:
+                temporary.unlink()
+            except FileNotFoundError:
+                pass
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
 
 
 ACK = "Got it, keep going"  # the reply box's one-tap choice (bin/report-reply-box); it needs no action
@@ -321,6 +391,9 @@ def step(base, state, now):
     for item in state["pending"]:
         try:  # one bad reply is logged and dropped; it never blocks or repeats the others
             r = item["reply"]
+            if service_handler(r, r.get("repo"), r.get("slug")):
+                print(f"handed off {r.get('drop_id')} to opted-in service", flush=True)
+                continue
             pane = where.get((r.get("repo"), r.get("slug")))
             ok, why = deliver(pane, message(r)) if pane else (False, "no session is recorded for this page")
             if ok:
