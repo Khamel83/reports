@@ -27,6 +27,8 @@
 - [ ] R-6 Look at light mode and at a real phone after design v2 (the owner uses dark mode; tokens only).
 ## Done
 
+- [x] R-66 · Keep the delivery warning until a worker records evidence for that exact reply. All 20 morning tests passed. See HANDOFF.md for the live check.
+
 - [x] R-65 · [#123](https://github.com/Khamel83/reports/pull/123) deployed. One signed choice reached its service and the updated page passed readback Dec 22. Save the reply reference on this route too.
 
 - [x] R-4 Reply box on each page, with a Worker that sends the reply to the agent: https://github.com/Khamel83/reports/pull/10,
