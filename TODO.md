@@ -44,7 +44,7 @@
 
 
 - [ ] R-40 Release and verify the shared editorial report layouts and interactive comparison starter.
-- [x] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px. Implementation merged in https://github.com/Khamel83/reports/pull/41; open: publish, then check one report per kind at both widths. Done: https://github.com/Khamel83/reports/pull/41
+- [ ] R-41 Release report worlds (per-report looks, charts, per-report scripts) and verify every kind live at 390 and 1440 px. Implementation merged in https://github.com/Khamel83/reports/pull/41; open: publish, then check one report per kind at both widths.
 - [x] R-11 Replies survive an expired sign-in (page checks sign-in before Send, keeps answers): https://github.com/Khamel83/reports/issues/39. Done: https://github.com/Khamel83/reports/pull/47
 - [x] R-42 Replies reach the originating session within seconds by push, without Factory: https://github.com/Khamel83/reports/issues/42 (after #37). Done: https://github.com/Khamel83/reports/pull/49
 - [x] R-43 Needs-you homepage: open decision cards at the top of `/` with age and link; `report:summary` required for new pages (owner, Dec 9, 2026, rethink step 2). Done: https://github.com/Khamel83/reports/pull/51
