@@ -104,6 +104,13 @@ CONTEXT.md as usual. `bin/report-ledger list <repo> <slug>` shows each card and 
 you", and `bin/report-morning` (5 AM PT on forge) drops answered asks and lists lost replies. GitHub cost: three requests per try (App token, repo visibility, issue), at most 12 tries 15
 minutes apart for one lost reply; none otherwise.
 
+When a worker later verifies a missed reply, run
+`bin/report-ledger handled <repo> <slug> <reply-ref> "<evidence>"` with the delivery reference
+from the lost row. Cite the verified result. The morning report checks the exact page and
+reply reference. A repeated command is safe. The ledger keeps the original warning and the
+answer. A saved choice alone does not prove that anyone acted on it. Revert R-66 to restore
+the previous warning list.
+
 ## Publish
 
 ```sh

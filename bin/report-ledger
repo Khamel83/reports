@@ -6,7 +6,7 @@ page or in chat closes the card on the homepage and in the morning report; a rep
 issue in the page's repo.
 
 One JSON line per event in LEDGER (default ~/.local/state/report-decisions.jsonl on forge):
-  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost", "ref"?, "issue"?}
+  {"at": ISO time, "repo", "slug", "key", "card", "question", "answer", "source": "reply"|"chat"|"default"|"lost"|"handled", "ref"?, "issue"?, "evidence"?}
 "default" (owner, Dec 20, 2026, R-64): a card marked data-default="allowed" with no answer for 3 days took its recommended
 choice. bin/report-push writes the row from one read of the page (its sha in `page`, its publish tag in `page_time`;
 the default closes the card only while the page keeps that tag, see is_closed); the homepage and the morning
@@ -16,11 +16,13 @@ characters (the reply box sends at most 200), hashed with the page. `card` is ca
 when the answer came. A card is closed only when the newest "reply", "chat" or "default" row has its key and its card text:
 when the session asks again under the same question with other text, the card opens again. Only an answer with a
 choice is recorded; a note alone ("explain the options first") leaves the card open. "lost" rows list replies that no session took (bin/report-push writes them and opens the issue).
-Writers: bin/report-push (reply, lost) and the `decide` command below (chat). Readers: bin/report-index (homepage;
+A handled row records evidence for one missed delivery. It never answers a card.
+Writers: bin/report-push (reply, lost), `decide` (chat) and `handled`. Readers: bin/report-index (homepage;
 it also copies the ledger into the content tree as _/decisions.jsonl) and bin/report-morning (5 AM PT on forge, which
 reads this file and the copy).
 
 usage:
+  report-ledger handled <repo> <slug> <reply ref> <evidence>          retire one verified delivery warning
   report-ledger decide <repo> <slug> <part of the question> <answer>   record an answer the owner gave in chat
   report-ledger list <repo> <slug>                                     the page's decision cards and their answers
 """
@@ -157,7 +159,7 @@ def read(*paths):
                 continue
             if not isinstance(row, dict) or not row.get("key"):
                 continue
-            ident = (row.get("key"), row.get("source"), row.get("at"), row.get("ref"))
+            ident = tuple(str(row.get(k, "")) for k in ("repo", "slug", "key", "source", "at", "ref"))
             if ident not in seen:
                 seen.add(ident)
                 rows.append(row)
@@ -176,11 +178,15 @@ def answered(rows):
 def append_if(row, check, path=None, extra=()):
     """Append `row` only if check(answered rows) is true, read and decided under the same lock append() takes, so no
     answer can land between the check and the write. Returns the row written, or None."""
+    return _append_if(row, lambda rows: check(answered(rows)), path, extra)
+
+
+def _append_if(row, check, path=None, extra=()):
     path = pathlib.Path(path or LEDGER)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if not check(answered(read(path, *extra))):
+        if not check(read(path, *extra)):
             return None
         row = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **row}
         with open(path, "a") as handle:
@@ -226,7 +232,44 @@ def content_dir():
     return os.environ.get("REPORTS_CONTENT_DIR") or str(pathlib.Path.home() / "code/reports-content")
 
 
+def delivery(row):
+    """Only a precise delivery reference, never a card key or matching answer text."""
+    repo, slug, ref = (row.get(k) for k in ("repo", "slug", "ref"))
+    if not all(isinstance(v, str) and v.strip() for v in (repo, slug, ref)):
+        return None
+    if row.get("key") == "lost:" + ref:
+        return repo, slug, ref
+
+
+def handled(row):
+    proof = row.get("evidence")
+    return row.get("source") == "handled" and isinstance(proof, str) and bool(proof.strip())
+
+
+def record_handled(repo, slug, ref, evidence):
+    event = dict(repo=repo, slug=slug, ref=ref, key="lost:" + ref, source="handled", evidence=evidence.strip())
+    target = delivery(event)
+    if not target or not handled(event):
+        raise ValueError("a page, reply reference and evidence are required")
+
+    def outstanding(rows):
+        matches = [r for r in rows if delivery(r) == target]
+        if not any(r.get("source") == "lost" for r in matches):
+            raise ValueError("no missed delivery for this page and reply reference")
+        return not any(handled(r) for r in matches)
+
+    return _append_if(event, outstanding, extra=(pathlib.Path(content_dir(), CONTENT_COPY),))
+
+
 def main(argv):
+    if len(argv) == 5 and argv[0] == "handled":
+        try:
+            row = record_handled(*argv[1:])
+        except ValueError as err:
+            print(f"report-ledger: {err}", file=sys.stderr)
+            return 1
+        print(json.dumps(row) if row else "already handled")
+        return 0
     if len(argv) >= 3 and argv[0] == "list":
         repo, slug = argv[1], argv[2]
         done = answered(read(LEDGER, pathlib.Path(content_dir(), CONTENT_COPY)))

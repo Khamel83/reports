@@ -75,6 +75,37 @@ class Build(unittest.TestCase):
         self.assertIn("do not match the bed markup", err.getvalue())
         self.assertIn("Not counted: 1 ask cards or numbers in alpha", rm.render(rows, "2026-11-25"))
 
+    def test_handled_reply_suppresses_only_its_own_delivery_warning(self):
+        local = os.path.join(self.root, "local.jsonl")
+        copy = os.path.join(self.root, rm.ledger.CONTENT_COPY)
+        now = rm.datetime.now(rm.timezone.utc)
+        with mock.patch.object(rm.ledger, "LEDGER", local), \
+             mock.patch.dict(os.environ, REPORTS_CONTENT_DIR=self.root):
+            def warn(slug, ref):
+                rm.ledger.append(dict(repo="demo", slug=slug, key="lost:" + ref, ref=ref, source="lost"), copy)
+
+            warn("a", "first")
+            warn("a", "second")
+            warn("b", "first")
+            rm.ledger.append(dict(repo="demo", slug="a", key="pick", ref="first", source="reply"))
+            rm.ledger.append(dict(repo="demo", slug="a", key="choice", ref="first", source="default"))
+            command = ["handled", "demo", "a", "first", "Verified task in the merge receipt"]
+            self.assertEqual(len(rm.lost_replies(self.root, now)), 3)
+            self.assertNotEqual(rm.ledger.main(command[:-1] + [" "]), 0)
+            self.assertNotEqual(rm.ledger.main(command[:3] + ["unknown", command[-1]]), 0)
+            self.assertEqual(rm.ledger.main(command), 0)
+            self.assertEqual(rm.ledger.main(command), 0)
+            rows = rm.ledger.read(copy, local)
+            self.assertEqual(sum(r["source"] == "handled" for r in rows), 1)
+            self.assertEqual(set(rm.ledger.answered(rows)), {"pick", "choice"})
+            self.assertEqual([(r["slug"], r["ref"]) for r in rm.lost_replies(self.root, now)],
+                             [("a", "second"), ("b", "first")])
+            self.assertEqual(len(rm.lost_replies(self.root, now, source="default")), 1)
+            # A broken receipt must never suppress an owner's warning.
+            rm.ledger.append(dict(repo="demo", slug="a", key="lost:second", ref="second",
+                                  source="handled", evidence=""))
+            self.assertEqual(len(rm.lost_replies(self.root, now)), 2)
+
     def test_decision_cards_count_and_answered_ones_leave(self):
         import tempfile, json as _json
         card = ('<div class="card ask" data-choices="A|B"><h3>Pick the demo plan now?</h3></div>'

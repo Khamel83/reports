@@ -1,4 +1,12 @@
 # Handoff
+
+## R-66 · Dec 23, 2026 PT
+
+The morning page asked for two replies again after a session later handled them.
+The ledger can record evidence for each recovered delivery. After merge, check the
+installed reader with the two original references and verify the new morning output.
+Keep the original rows. Do not resend the messages or change any answer.
+
 ## R-65 · Dec 22, 2026
 
 The registered service received one signed decision at 11:26 PM PT and published its result.
